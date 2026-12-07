@@ -1,0 +1,50 @@
+name: Release
+
+# Manual only. Nothing is published from this workflow: it builds local artifacts and uploads them as
+# workflow artifacts for a maintainer to attach to a release by hand. No signing keys are required.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Platform to package'
+        required: true
+        default: 'win'
+        type: choice
+        options: [win, linux, mac]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ inputs.target == 'win' && 'windows-latest' || inputs.target == 'mac' && 'macos-latest' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify before packaging
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+
+      - name: Package
+        run: npm run build && npx electron-builder --${{ inputs.target }} --publish never
+
+      - name: Collect artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: locacode-${{ inputs.target }}
+          path: |
+            release/*.exe
+            release/*.AppImage
+            release/*.dmg
+          if-no-files-found: warn
+          retention-days: 7

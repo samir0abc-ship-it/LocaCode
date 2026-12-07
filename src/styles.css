@@ -1,0 +1,215 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Default theme: light (white + off-white, warm stone text).
+ * Dark mode is opt-in through <html data-theme="dark">.
+ * Every color is a CSS variable so Tailwind utilities stay theme-aware.
+ */
+:root {
+  color-scheme: light;
+
+  --ink-950: 247 246 243;
+  --ink-900: 255 254 251;
+  --ink-800: 242 240 235;
+  --ink-700: 229 225 216;
+  --ink-600: 214 209 198;
+
+  --slate-50: 250 250 249;
+  --slate-100: 28 25 23;
+  --slate-200: 41 37 36;
+  --slate-300: 68 64 60;
+  --slate-400: 87 83 78;
+  --slate-500: 120 113 108;
+  --slate-600: 168 162 158;
+
+  --accent-50: 19 78 74;
+  --accent-100: 17 94 89;
+  --accent-200: 15 118 110;
+  --accent-300: 13 148 136;
+  --accent-400: 15 118 110;
+  --accent-500: 15 118 110;
+  --accent-600: 17 94 89;
+
+  --emerald-50: 236 253 245;
+  --emerald-100: 209 250 229;
+  --emerald-200: 6 95 70;
+  --emerald-300: 4 120 87;
+  --emerald-500: 16 185 129;
+
+  --sky-50: 240 249 255;
+  --sky-100: 224 242 254;
+  --sky-200: 7 89 133;
+  --sky-500: 14 165 233;
+
+  --rose-50: 255 241 242;
+  --rose-100: 255 228 230;
+  --rose-200: 159 18 57;
+  --rose-300: 190 18 60;
+  --rose-500: 244 63 94;
+
+  --red-50: 254 242 242;
+  --red-100: 254 226 226;
+  --red-200: 153 27 27;
+  --red-300: 185 28 28;
+  --red-500: 239 68 68;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ink-950: 11 15 20;
+  --ink-900: 17 23 32;
+  --ink-800: 24 32 43;
+  --ink-700: 34 44 58;
+  --ink-600: 51 65 85;
+
+  --slate-50: 248 250 252;
+  --slate-100: 241 245 249;
+  --slate-200: 226 232 240;
+  --slate-300: 203 213 225;
+  --slate-400: 148 163 184;
+  --slate-500: 100 116 139;
+  --slate-600: 71 85 105;
+
+  --accent-50: 240 253 250;
+  --accent-100: 204 251 241;
+  --accent-200: 153 246 228;
+  --accent-300: 153 246 228;
+  --accent-400: 94 234 212;
+  --accent-500: 45 212 191;
+  --accent-600: 20 184 166;
+
+  --emerald-50: 236 253 245;
+  --emerald-100: 209 250 229;
+  --emerald-200: 167 243 208;
+  --emerald-300: 110 231 183;
+  --emerald-500: 16 185 129;
+
+  --sky-50: 240 249 255;
+  --sky-100: 224 242 254;
+  --sky-200: 186 230 253;
+  --sky-500: 14 165 233;
+
+  --rose-50: 255 241 242;
+  --rose-100: 255 228 230;
+  --rose-200: 254 205 211;
+  --rose-300: 253 164 175;
+  --rose-500: 244 63 94;
+
+  --red-50: 254 242 242;
+  --red-100: 254 226 226;
+  --red-200: 254 202 202;
+  --red-300: 252 165 165;
+  --red-500: 239 68 68;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: rgb(var(--ink-950));
+  color: rgb(var(--slate-200));
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'ss01';
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  transition: background-color 160ms ease, color 160ms ease;
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.shadow-panel {
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.04) inset,
+    0 12px 32px -20px rgb(0 0 0 / 0.55);
+}
+
+[data-theme='dark'] .shadow-panel {
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.03) inset,
+    0 16px 40px -24px rgb(0 0 0 / 0.9);
+}
+
+/* Command palette + modal scrim */
+.scrim {
+  background: rgb(2 6 10 / 0.55);
+  backdrop-filter: blur(3px);
+}
+
+/* Thin, quiet scrollbars everywhere. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--ink-600)) transparent;
+}
+
+/* Diff rendering */
+.diff-add {
+  background: rgb(var(--emerald-500) / 0.12);
+  color: rgb(var(--emerald-300));
+}
+.diff-del {
+  background: rgb(var(--rose-500) / 0.12);
+  color: rgb(var(--rose-300));
+}
+
+/* xterm fills its host without a scrollbar gutter jump. */
+.xterm-host .xterm {
+  height: 100%;
+  padding: 8px 10px;
+}
+
+.xterm-host .xterm-viewport {
+  background: transparent !important;
+}
+
+/* Motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+::selection {
+  background: rgb(var(--accent-500) / 0.22);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: rgb(var(--ink-950));
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--ink-600));
+  border-radius: 999px;
+  border: 2px solid rgb(var(--ink-950));
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--slate-500));
+}
+
+.mono {
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid rgb(var(--accent-500));
+  outline-offset: 2px;
+}

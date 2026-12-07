@@ -1,0 +1,22 @@
+LocaCode
+Copyright 2026 LocaCode contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+LocaCode does not bundle model weights. Models are downloaded or imported by the
+user at their own choice and remain subject to their own licenses. Model catalog
+entries produced by scripts/build-catalog.ts record license metadata when the
+upstream registry provides it.
+
+Third-party components retain their own licenses. Notable runtime components:
+- Electron (MIT)
+- React (MIT)
+- Vite (MIT)
+- Monaco Editor (MIT)
+- xterm.js (MIT)
+- Ajv (MIT)
+- YAML (ISC)
+
+Optional native components (llama.cpp via node-llama-cpp, llama-server binaries,
+node-pty) are not bundled with this source tree; when enabled they remain subject
+to their upstream licenses.

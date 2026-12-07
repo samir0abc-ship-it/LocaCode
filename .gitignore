@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-electron/
+release/
+coverage/
+.locacode/
+*.log
+.env
+.env.local
+.DS_Store
+Thumbs.db
+*.gguf
+models/
+downloads/
+artifacts/
+*.tsbuildinfo
