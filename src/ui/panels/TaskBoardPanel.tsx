@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   ClipboardList,
   Play,
@@ -13,8 +14,39 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { TaskGateResponse, TaskView } from '../../shared/ipc';
-import type { ApprovalRequest, OrchestratorEventType, ReasoningMode, TaskCard, TaskStatus } from '../../shared/types';
+import type {
+  ApprovalRequest,
+  OrchestratorEventType,
+  OrchestratorSnapshot,
+  OrchestratorState,
+  ReasoningMode,
+  TaskCard,
+  TaskStatus,
+} from '../../shared/types';
+import { Orchestrator } from '../../core/orchestrator/stateMachine';
 import { Badge, Button, Empty, Field, Notice, Panel, Spinner, cn, inputClass } from '../components';
+import { locator } from '../navigation';
+
+/** Only transitions the deterministic state machine actually accepts from the current state. */
+function canRun(state: string, event: OrchestratorEventType, mode: ReasoningMode): boolean {
+  try {
+    const probe = Orchestrator.restore({
+      taskId: 'probe',
+      mode,
+      state: state as OrchestratorState,
+      history: [],
+      steering: [],
+      repairAttempts: 0,
+      reviewAttempts: 0,
+      approvals: [],
+      updatedAt: new Date(0).toISOString(),
+    } as OrchestratorSnapshot);
+    return probe.canTransition(event);
+  } catch {
+    // A guard such as "deep mode needs an explicit plan" means the event is legal but conditional.
+    return true;
+  }
+}
 
 const STATUS_TONE: Record<TaskStatus, 'neutral' | 'good' | 'warn' | 'bad' | 'info' | 'accent'> = {
   draft: 'neutral',
@@ -75,6 +107,8 @@ export default function TaskBoardPanel({
   const [message, setMessage] = useState<{ tone: 'info' | 'warn' | 'good' | 'bad'; text: string } | null>(null);
   const [pendingGate, setPendingGate] = useState<{ taskId: string; approval: ApprovalRequest } | null>(null);
   const [pendingState, setPendingState] = useState<{ taskId: string; approval: ApprovalRequest; content: string } | null>(null);
+  const [menu, setMenu] = useState<'actions' | 'advance' | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const refresh = async () => {
     if (!api) return;
@@ -234,20 +268,20 @@ export default function TaskBoardPanel({
   const currentIndex = selected ? FLOW.findIndex((step) => step.state === selected.state) : -1;
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[300px_minmax(0,1fr)] gap-3">
-      <div className="flex min-h-0 flex-col gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto">
+      <div className="flex min-h-[170px] shrink-0 flex-col gap-2">
         <Panel
           title="Tasks"
           subtitle="Every task carries a state machine and a gate ledger."
           actions={
-            <Button size="sm" variant="ghost" onClick={() => void refresh()}>
+            <Button size="sm" variant="ghost" onClick={() => void refresh()} title="Refresh tasks" {...locator('tasks.refresh')}>
               <RefreshCw size={12} />
             </Button>
           }
           className="min-h-0 flex-1"
           bodyClassName="flex min-h-0 flex-col gap-2 p-2"
         >
-          <Button variant="primary" size="sm" onClick={() => setCreating((value) => !value)}>
+          <Button variant="primary" size="sm" onClick={() => setCreating((value) => !value)} {...locator('tasks.new')}>
             <Plus size={13} /> New task
           </Button>
 
@@ -314,10 +348,32 @@ export default function TaskBoardPanel({
         </Panel>
       </div>
 
-      <div className="flex min-h-0 flex-col gap-3 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
         {message && (
           <Notice tone={message.tone} onDismiss={() => setMessage(null)}>
             {message.text}
+          </Notice>
+        )}
+
+        {confirmDelete && selected && (
+          <Notice tone="bad" title="Delete this task?" onDismiss={() => setConfirmDelete(false)}>
+            <p className="mt-1">The task card and its gate ledger are removed. ProjectState.md is not touched.</p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => {
+                  setConfirmDelete(false);
+                  void remove(selected.task.id);
+                }}
+                {...locator('tasks.delete.confirm')}
+              >
+                <Trash2 size={12} /> Delete task
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </Button>
+            </div>
           </Notice>
         )}
 
@@ -325,8 +381,8 @@ export default function TaskBoardPanel({
           <Notice tone="warn" title="Verification gates need approval">
             <p className="mono mt-1 break-all text-[10px]">{pendingGate.approval.command}</p>
             <div className="mt-2 flex gap-2">
-              <Button size="sm" variant="primary" onClick={() => void approveAndRunGates()} disabled={busy}>
-                <ShieldCheck size={12} /> Approve & run gates
+              <Button size="sm" variant="primary" onClick={() => void approveAndRunGates()} disabled={busy} {...locator('tasks.notice.approve')}>
+                <ShieldCheck size={12} /> Approve &amp; run gates
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setPendingGate(null)}>
                 Dismiss
@@ -363,17 +419,51 @@ export default function TaskBoardPanel({
               subtitle={`${selected.task.id} · mode ${selected.task.mode} · ${selected.task.blastRadius.estimate} blast radius`}
               className="shrink-0"
               actions={
-                <>
-                  <Button size="sm" variant="ghost" onClick={() => void runGates(selected.task.id)} disabled={busy}>
-                    {busy ? <Spinner /> : <Play size={12} />} Run gates
+                <div className="relative">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setMenu(menu === 'actions' ? null : 'actions')}
+                    {...locator('tasks.actions.menu')}
+                  >
+                    Actions <ChevronDown size={11} />
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => void requestStateSave(selected.task.id)}>
-                    <ClipboardList size={12} /> Write ledger
-                  </Button>
-                  <Button size="sm" variant="danger" onClick={() => void remove(selected.task.id)}>
-                    <Trash2 size={12} />
-                  </Button>
-                </>
+                  {menu === 'actions' && (
+                    <div className="absolute right-0 z-20 mt-1 w-44 rounded-lg border border-ink-700 bg-ink-900 p-1 shadow-panel">
+                      <button
+                        onClick={() => {
+                          setMenu(null);
+                          void runGates(selected.task.id);
+                        }}
+                        className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-slate-300 hover:bg-ink-800"
+                        {...locator('tasks.actions.gates')}
+                      >
+                        <Play size={11} /> Run gates
+                      </button>
+                      <button
+                        onClick={() => {
+                          setMenu(null);
+                          void requestStateSave(selected.task.id);
+                        }}
+                        className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-slate-300 hover:bg-ink-800"
+                        {...locator('tasks.actions.ledger')}
+                      >
+                        <ClipboardList size={11} /> Write ledger
+                      </button>
+                      <button
+                        onClick={() => {
+                          setMenu(null);
+                          setConfirmDelete(true);
+                        }}
+                        title="Delete this task (asks again)"
+                        className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-rose-300 hover:bg-rose-500/10"
+                        {...locator('tasks.actions.delete')}
+                      >
+                        <Trash2 size={11} /> Delete…
+                      </button>
+                    </div>
+                  )}
+                </div>
               }
             >
               <div className="flex flex-wrap items-center gap-1">
@@ -429,37 +519,57 @@ export default function TaskBoardPanel({
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] uppercase tracking-wide text-slate-600">Advance</span>
-                {EVENTS.map((event) => (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <div className="relative">
                   <Button
-                    key={event.id}
-                    size="xs"
-                    variant={event.id === 'VERIFY_PASS' || event.id === 'REVIEW_PASS' ? 'primary' : 'ghost'}
-                    onClick={() => void advance(selected.task.id, event.id)}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setMenu(menu === 'advance' ? null : 'advance')}
                     disabled={busy}
+                    {...locator('tasks.advance.menu')}
                   >
-                    {event.label}
+                    Advance state <ChevronDown size={11} />
                   </Button>
-                ))}
-              </div>
+                  {menu === 'advance' && (
+                    <div className="absolute left-0 z-20 mt-1 w-52 rounded-lg border border-ink-700 bg-ink-900 p-1 shadow-panel">
+                      {EVENTS.filter((event) => canRun(selected.state, event.id, selected.task.mode)).map((event) => (
+                        <button
+                          key={event.id}
+                          onClick={() => {
+                            setMenu(null);
+                            void advance(selected.task.id, event.id);
+                          }}
+                          disabled={busy}
+                          className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-[11px] text-slate-300 hover:bg-ink-800 disabled:opacity-40"
+                        >
+                          <ArrowRight size={10} className="text-slate-600" /> {event.label}
+                        </button>
+                      ))}
+                      {EVENTS.filter((event) => canRun(selected.state, event.id, selected.task.mode)).length === 0 && (
+                        <p className="px-2 py-1.5 text-[10.5px] text-slate-500">No valid transitions from {selected.state}.</p>
+                      )}
+                      <p className="border-t border-ink-800 px-2 py-1 text-[9px] text-slate-600">
+                        {EVENTS.length} events exist; only valid ones are listed.
+                      </p>
+                    </div>
+                  )}
+                </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] uppercase tracking-wide text-slate-600">Status</span>
-                {(['draft', 'active', 'blocked', 'verifying', 'review', 'done', 'escalated', 'abandoned'] as TaskStatus[]).map((status) => (
-                  <button
-                    key={status}
-                    onClick={() => void setStatus(selected.task.id, status)}
-                    className={cn(
-                      'rounded-md border px-1.5 py-0.5 text-[10px] transition',
-                      selected.task.status === status
-                        ? 'border-accent-500/50 bg-accent-500/10 text-accent-300'
-                        : 'border-ink-800 text-slate-500 hover:text-slate-300',
-                    )}
+                <label className="flex items-center gap-1.5 text-[10px] text-slate-600">
+                  Status
+                  <select
+                    value={selected.task.status}
+                    onChange={(event) => void setStatus(selected.task.id, event.target.value as TaskStatus)}
+                    className={cn(inputClass, 'h-6 w-24 py-0 text-[10.5px]')}
+                    {...locator('tasks.status.select')}
                   >
-                    {status}
-                  </button>
-                ))}
+                    {(['draft', 'active', 'blocked', 'verifying', 'review', 'done', 'escalated', 'abandoned'] as TaskStatus[]).map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
             </Panel>
 

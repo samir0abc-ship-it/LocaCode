@@ -1,7 +1,8 @@
-import { ShieldCheck, ShieldX, RefreshCw } from 'lucide-react';
+import { ShieldCheck, ShieldX } from 'lucide-react';
 import type { ApprovalRequest } from '../../shared/types';
 import { Badge, Button, Empty, Panel, cn } from '../components';
 import { CodeDiff } from '../CodeDiff';
+import { locator } from '../navigation';
 
 function riskTone(risk: ApprovalRequest['risk']): 'neutral' | 'good' | 'warn' | 'bad' | 'info' {
   if (risk === 'critical') return 'bad';
@@ -13,29 +14,53 @@ function riskTone(risk: ApprovalRequest['risk']): 'neutral' | 'good' | 'warn' | 
 export default function ApprovalsPanel({
   approvals,
   onDecide,
-  onRefresh,
 }: {
   approvals: ApprovalRequest[];
   onDecide: (id: string, approved: boolean) => Promise<void>;
-  onRefresh: () => void;
+  onRefresh?: () => void;
 }) {
   const sorted = [...approvals].sort((a, b) => {
     const rank = (status: ApprovalRequest['status']) => (status === 'pending' ? 0 : status === 'approved' ? 1 : 2);
     return rank(a.status) - rank(b.status) || b.createdAt.localeCompare(a.createdAt);
   });
-  const pending = approvals.filter((item) => item.status === 'pending').length;
+  const pendingItems = approvals.filter((item) => item.status === 'pending');
+  const pending = pendingItems.length;
 
   return (
     <Panel
-      title={`Approvals${pending > 0 ? ` · ${pending} pending` : ''}`}
+      title={`Changes${pending > 0 ? ` · ${pending} pending` : ''}`}
       subtitle="Read is automatic. Write, exec, destructive, network, deploy and model downloads require a decision."
-      actions={
-        <Button size="sm" variant="ghost" onClick={onRefresh}>
-          <RefreshCw size={12} />
-        </Button>
-      }
       className="h-full"
     >
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <p className="flex flex-1 items-center gap-1 text-[9.5px] text-slate-600" {...locator('changes.autorefresh')}>
+          Auto-refreshing · inline at the origin
+        </p>
+        {pending > 1 && (
+          <>
+            <Button
+              size="xs"
+              variant="primary"
+              onClick={async () => {
+                for (const item of pendingItems) await onDecide(item.id, true);
+              }}
+              {...locator('changes.approveAll')}
+            >
+              Approve all
+            </Button>
+            <Button
+              size="xs"
+              variant="danger"
+              onClick={async () => {
+                for (const item of pendingItems) await onDecide(item.id, false);
+              }}
+              {...locator('changes.rejectAll')}
+            >
+              Reject all
+            </Button>
+          </>
+        )}
+      </div>
       {sorted.length === 0 ? (
         <Empty
           title="No approvals yet"
@@ -75,10 +100,10 @@ export default function ApprovalsPanel({
               {approval.diff && <CodeDiff diff={approval.diff} className="mt-1.5" />}
               {approval.status === 'pending' && (
                 <div className="mt-2 flex gap-1.5">
-                  <Button size="sm" variant="primary" onClick={() => void onDecide(approval.id, true)}>
+                  <Button size="sm" variant="primary" onClick={() => void onDecide(approval.id, true)} {...locator('changes.approve')}>
                     <ShieldCheck size={12} /> Approve
                   </Button>
-                  <Button size="sm" variant="danger" onClick={() => void onDecide(approval.id, false)}>
+                  <Button size="sm" variant="danger" onClick={() => void onDecide(approval.id, false)} {...locator('changes.reject')}>
                     <ShieldX size={12} /> Reject
                   </Button>
                 </div>

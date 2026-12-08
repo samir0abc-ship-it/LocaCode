@@ -7,6 +7,8 @@ export interface Command {
   label: string;
   hint?: string;
   group: string;
+  /** Optional data-locator so coverage tests can prove the command is rendered. */
+  locator?: string;
   run: () => void;
 }
 
@@ -63,6 +65,7 @@ export default function CommandPalette({
       <div
         className="w-full max-w-xl overflow-hidden rounded-xl border border-ink-600/80 bg-ink-900 shadow-panel"
         onClick={(event) => event.stopPropagation()}
+        data-locator="palette.open"
       >
         <div className="flex items-center gap-2 border-b border-ink-800 px-3">
           <Search size={14} className="text-slate-500" />
@@ -105,6 +108,7 @@ export default function CommandPalette({
                       key={command.id}
                       onMouseEnter={() => setIndex(position)}
                       onClick={() => execute(command)}
+                      data-locator={command.locator}
                       className={cn(
                         'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition',
                         position === index ? 'bg-accent-500/10 text-accent-200' : 'text-slate-300 hover:bg-ink-800/60',

@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import type { ProjectSummary, RepoSummary } from '../../shared/ipc';
 import type { ApprovalRequest } from '../../shared/types';
-import { Badge, Button, Empty, IconButton, Notice, Panel, Segmented, Spinner, cn } from '../components';
+import { Badge, Button, Empty, IconButton, Notice, Panel, Spinner, cn } from '../components';
+import { locator } from '../navigation';
 import { MonacoDiff } from '../CodeEditor';
 import { CodeEditor } from '../CodeEditor';
 import { buildUnifiedDiff } from '../CodeDiff';
@@ -172,19 +173,19 @@ export default function ProjectPanel({
 
   if (!project) {
     return (
-      <Panel title="Project" className="h-full">
+      <Panel title="Files" className="h-full">
         <Empty
           title="No project open"
-          body="Open a folder with the button in the header. LocaCode indexes files locally, detects the stack, and can maintain a verified ProjectState.md."
+          body="Open a folder from the sidebar. LocaCode indexes files locally, detects the stack, and can maintain a verified ProjectState.md."
         />
       </Panel>
     );
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[260px_minmax(0,1fr)] gap-3">
-      <div className="flex min-h-0 flex-col gap-3">
-        <Panel title={project.name} subtitle={project.root} className="shrink-0" bodyClassName="p-2.5">
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      <div className="flex min-h-0 flex-col gap-2">
+        <Panel title={project.name} subtitle={project.root} className="shrink-0" bodyClassName="p-2">
           <div className="flex flex-wrap gap-1">
             <Badge tone={project.git.available ? (project.git.isRepo ? 'good' : 'warn') : 'neutral'}>
               <GitBranch size={10} /> {project.git.available ? (project.git.isRepo ? 'git repo' : 'not a repo') : 'no git'}
@@ -202,9 +203,9 @@ export default function ProjectPanel({
 
         <Panel
           title="Explorer"
-          className="min-h-0 flex-1"
+          className="min-h-[180px] flex-1"
           bodyClassName="flex min-h-0 flex-col gap-1.5 p-2"
-          actions={<IconButton label="Refresh tree" onClick={() => void loadTree()}><RefreshCw size={12} /></IconButton>}
+          actions={<IconButton label="Refresh tree" onClick={() => void loadTree()} {...locator('files.refresh')}><RefreshCw size={12} /></IconButton>}
         >
           <input
             value={filter}
@@ -212,6 +213,39 @@ export default function ProjectPanel({
             placeholder="Filter files…"
             className="focus-ring w-full rounded-md border border-ink-700 bg-ink-950/70 px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-600"
           />
+          <div className="flex flex-wrap gap-1" {...locator('files.tree')}>
+            <button
+              onClick={() => setTab('files')}
+              className={cn(
+                'rounded border px-1.5 py-0.5 text-[9.5px] transition',
+                tab === 'files' ? 'border-accent-500/50 text-accent-200' : 'border-ink-800 text-slate-500 hover:text-slate-300',
+              )}
+            >
+              Editor
+            </button>
+            <button
+              onClick={() => setTab('state')}
+              className={cn(
+                'rounded border px-1.5 py-0.5 text-[9.5px] transition',
+                tab === 'state' ? 'border-accent-500/50 text-accent-200' : 'border-ink-800 text-slate-500 hover:text-slate-300',
+              )}
+              {...locator('files.state.open')}
+            >
+              ProjectState.md
+            </button>
+            <button
+              onClick={() => {
+                setTab('index');
+                if (!index) void runIndex();
+              }}
+              className={cn(
+                'rounded border px-1.5 py-0.5 text-[9.5px] transition',
+                tab === 'index' ? 'border-accent-500/50 text-accent-200' : 'border-ink-800 text-slate-500 hover:text-slate-300',
+              )}
+            >
+              Index
+            </button>
+          </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {dirs.map((dir) => (
               <div key={dir.path} className="flex items-center gap-1 px-1 py-[1px] text-[10px] text-slate-600">
@@ -234,22 +268,26 @@ export default function ProjectPanel({
             ))}
             {visibleFiles.length === 0 && <p className="p-2 text-[11px] text-slate-500">No matching text files.</p>}
           </div>
+          <div className="flex items-center gap-1.5 border-t border-ink-800 pt-1.5">
+            <button
+              onClick={() => {
+                setTab('index');
+                void runIndex();
+              }}
+              disabled={busy}
+              className="focus-ring flex items-center gap-1 rounded px-1 py-0.5 text-[9.5px] text-slate-500 hover:text-slate-300"
+              title="Reindex this project"
+              {...locator('files.footer.reindex')}
+            >
+              <ListTree size={10} /> {index ? `Indexed ${index.files} files` : 'Index project'} · Reindex
+            </button>
+          </div>
         </Panel>
       </div>
 
       <Panel
-        className="min-h-0"
-        title={
-          <Segmented
-            value={tab}
-            onChange={setTab}
-            options={[
-              { id: 'files', label: 'Editor' },
-              { id: 'state', label: 'ProjectState' },
-              { id: 'index', label: 'Index' },
-            ]}
-          />
-        }
+        className="min-h-0 flex-1"
+        title={tab === 'state' ? 'ProjectState.md' : tab === 'index' ? 'Index' : selected ?? 'Editor'}
         actions={
           tab === 'index' ? (
             <Button size="sm" variant="ghost" onClick={() => void runIndex()} disabled={busy}>
@@ -257,16 +295,16 @@ export default function ProjectPanel({
             </Button>
           ) : tab === 'state' ? (
             stateContent ? (
-              <Button size="sm" variant="ghost" onClick={() => void requestStateSave()} disabled={stateContent === stateOriginal}>
+              <Button size="sm" variant="ghost" onClick={() => void requestStateSave()} disabled={stateContent === stateOriginal} {...locator('files.state.save')}>
                 <Save size={12} /> Save
               </Button>
             ) : (
-              <Button size="sm" variant="primary" onClick={() => void initState()}>
+              <Button size="sm" variant="primary" onClick={() => void initState()} {...locator('files.state.create')}>
                 <FolderOpen size={12} /> Create
               </Button>
             )
           ) : (
-            <Button size="sm" variant="ghost" onClick={() => void requestFileSave()} disabled={!selected || content === original}>
+            <Button size="sm" variant="ghost" onClick={() => void requestFileSave()} disabled={!selected || content === original} {...locator('files.editor.reviewSave')}>
               <Save size={12} /> Review & save
             </Button>
           )
@@ -298,10 +336,10 @@ export default function ProjectPanel({
               className="mt-2 h-44"
             />
             <div className="mt-2 flex gap-1.5">
-              <Button size="sm" variant="primary" onClick={() => void approvePending()} disabled={busy}>
-                <ShieldCheck size={12} /> Approve & write
+              <Button size="sm" variant="primary" onClick={() => void approvePending()} disabled={busy} {...locator('files.approval.approve')}>
+                <ShieldCheck size={12} /> Approve &amp; write
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
+              <Button size="sm" variant="ghost" onClick={() => setPending(null)} {...locator('files.approval.reject')}>
                 Reject
               </Button>
             </div>

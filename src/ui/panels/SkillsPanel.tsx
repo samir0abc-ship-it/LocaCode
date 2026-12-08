@@ -4,6 +4,7 @@ import type { SkillRecord } from '../../shared/types';
 import type { ApprovalRequest } from '../../shared/types';
 import type { SkillInstallResponse } from '../../shared/ipc';
 import { Badge, Button, Empty, Notice, Panel, Spinner, cn } from '../components';
+import { locator } from '../navigation';
 
 export default function SkillsPanel({ onApprovalsChanged }: { onApprovalsChanged: () => void }) {
   const api = window.locacode;
@@ -139,13 +140,13 @@ export default function SkillsPanel({ onApprovalsChanged }: { onApprovalsChanged
                 className="mono focus-ring w-full rounded-lg border border-ink-700 bg-ink-950 py-2 pl-8 pr-3 text-[11px]"
               />
             </div>
-            <Button variant="primary" onClick={() => void install('url', url.trim())} disabled={busy || !url.trim()}>
+            <Button variant="primary" onClick={() => void install('url', url.trim())} disabled={busy || !url.trim()} {...locator('settings.skills.install')}>
               {busy ? <Spinner /> : <Upload size={14} />} Install
             </Button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
             <span>Accepts repo URLs, /tree/&lt;branch&gt;/&lt;folder&gt; links, raw SKILL.md links, and owner/repo.</span>
-            <Button size="sm" variant="ghost" onClick={() => void pickLocal()} disabled={busy}>
+            <Button size="sm" variant="ghost" onClick={() => void pickLocal()} disabled={busy} {...locator('settings.skills.installFolder')}>
               <FolderOpen size={12} /> Install from folder
             </Button>
           </div>
@@ -159,8 +160,8 @@ export default function SkillsPanel({ onApprovalsChanged }: { onApprovalsChanged
           <Notice tone="warn" title={`Approval required: ${pendingInstall.kind === 'url' ? 'download' : 'copy'} skill`}>
             <p className="mono break-all">{pendingInstall.value}</p>
             <div className="mt-2 flex gap-2">
-              <Button size="sm" variant="primary" onClick={() => void approveInstall()} disabled={busy}>
-                Approve & install
+              <Button size="sm" variant="primary" onClick={() => void approveInstall()} disabled={busy} {...locator('settings.skills.approveInstall')}>
+                Approve &amp; install
               </Button>
               <Button
                 size="sm"
@@ -180,8 +181,8 @@ export default function SkillsPanel({ onApprovalsChanged }: { onApprovalsChanged
           <Notice tone="warn" title={`Approval required: remove ${pendingRemove.skill.name}`}>
             <p>Deleting a skill removes its files from the LocaCode store. Your project files are not touched.</p>
             <div className="mt-2 flex gap-2">
-              <Button size="sm" variant="danger" onClick={() => void approveRemove()}>
-                Approve & remove
+              <Button size="sm" variant="danger" onClick={() => void approveRemove()} {...locator('settings.skills.approveRemove')}>
+                Approve &amp; remove
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setPendingRemove(null)}>
                 Cancel
@@ -203,6 +204,7 @@ export default function SkillsPanel({ onApprovalsChanged }: { onApprovalsChanged
                   <button
                     onClick={() => void toggle(skill)}
                     title={skill.enabled ? 'Disable skill' : 'Enable skill'}
+                    {...locator('settings.skills.toggle')}
                     className={cn(
                       'focus-ring mt-0.5 h-4 w-7 shrink-0 rounded-full border transition',
                       skill.enabled ? 'border-accent-500/60 bg-accent-500/30' : 'border-ink-600 bg-ink-800',
@@ -233,12 +235,16 @@ export default function SkillsPanel({ onApprovalsChanged }: { onApprovalsChanged
                       <button
                         className="flex items-center gap-1 text-accent-300 hover:text-accent-200"
                         onClick={() => void openPreview(skill)}
+                        title={`View ${skill.name}`}
+                        {...locator('settings.skills.view')}
                       >
                         <Eye size={11} /> View
                       </button>
                       <button
                         className="flex items-center gap-1 text-rose-300 hover:text-rose-200"
                         onClick={() => void requestRemove(skill)}
+                        title={`Remove ${skill.name}`}
+                        {...locator('settings.skills.remove')}
                       >
                         <Trash2 size={11} /> Remove
                       </button>

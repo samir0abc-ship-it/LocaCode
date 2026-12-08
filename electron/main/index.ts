@@ -17,8 +17,9 @@ function createWindow(): BrowserWindow {
     minWidth: 1040,
     minHeight: 680,
     show: false,
-    backgroundColor: '#f7f6f3',
+    backgroundColor: '#0b0f14',
     title: 'LocaCode',
+    ...(app.isPackaged ? {} : { icon: path.join(app.getAppPath(), 'build', 'icon.png') }),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,

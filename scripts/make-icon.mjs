@@ -4,32 +4,24 @@ import zlib from 'node:zlib';
 
 /**
  * Draws the LocaCode app icon without any image dependency, then writes build/icon.png (512) and
- * build/icon.ico (256, PNG-in-ICO). Flat teal/slate palette: no gradients, matching the UI rules.
+ * build/icon.ico (256, PNG-in-ICO). The mark is the user-supplied LocaCode icon: a bone-white
+ * diamond with a punched-out centre dot on near-black. Flat colours only, matching the UI rules.
  */
 
-const BG = [12, 26, 32];
-const FRAME = [20, 51, 60];
-const PANEL = [8, 21, 27];
-const TEAL = [45, 212, 191];
-const EMERALD = [52, 211, 153];
+const BG = [10, 10, 11];
+const BONE = [244, 241, 232];
 
 const clamp01 = (value) => (value < 0 ? 0 : value > 1 ? 1 : value);
 
-function sdRoundRect(px, py, cx, cy, hw, hh, r) {
-  const qx = Math.abs(px - cx) - (hw - r);
-  const qy = Math.abs(py - cy) - (hh - r);
-  const ax = Math.max(qx, 0);
-  const ay = Math.max(qy, 0);
-  return Math.sqrt(ax * ax + ay * ay) + Math.min(Math.max(qx, qy), 0) - r;
+/** Signed distance to a diamond (rotated square) with half-diagonal `radius`. */
+function sdDiamond(px, py, cx, cy, radius) {
+  return Math.abs(px - cx) + Math.abs(py - cy) - radius;
 }
 
-function sdSegment(px, py, ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const t = clamp01(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy));
-  const qx = px - (ax + t * dx);
-  const qy = py - (ay + t * dy);
-  return Math.sqrt(qx * qx + qy * qy);
+function sdCircle(px, py, cx, cy, radius) {
+  const dx = px - cx;
+  const dy = py - cy;
+  return Math.sqrt(dx * dx + dy * dy) - radius;
 }
 
 function blend(pixels, index, color, alpha) {
@@ -44,7 +36,8 @@ function blend(pixels, index, color, alpha) {
 function render(size) {
   const scale = size / 512;
   const pixels = new Uint8Array(size * size * 4);
-  const stroke = 17 * scale;
+  const diamond = 200;
+  const dot = 58;
 
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
@@ -52,33 +45,14 @@ function render(size) {
       const py = (y + 0.5) / scale;
       const index = (y * size + x) * 4;
 
-      const outer = sdRoundRect(px, py, 256, 256, 236, 236, 108);
-      if (outer > 1) continue;
-      blend(pixels, index, BG, 0.5 - outer);
+      // Full-bleed near-black plate.
+      blend(pixels, index, BG, 1);
 
-      const frame = sdRoundRect(px, py, 256, 256, 228, 228, 102);
-      if (frame < 0) {
-        blend(pixels, index, FRAME, 0.5 - frame);
-        const panel = sdRoundRect(px, py, 256, 256, 218, 218, 94);
-        if (panel < 0) blend(pixels, index, PANEL, 0.5 - panel);
-      }
+      const shape = sdDiamond(px, py, 256, 256, diamond);
+      blend(pixels, index, BONE, 0.5 - shape);
 
-      const left =
-        Math.min(
-          sdSegment(px, py, 206, 176, 158, 256),
-          sdSegment(px, py, 158, 256, 206, 336),
-        ) - stroke;
-      blend(pixels, index, TEAL, 0.5 - left);
-
-      const right =
-        Math.min(
-          sdSegment(px, py, 306, 176, 354, 256),
-          sdSegment(px, py, 354, 256, 306, 336),
-        ) - stroke;
-      blend(pixels, index, TEAL, 0.5 - right);
-
-      const bar = sdRoundRect(px, py, 256, 384, 74, 11, 11);
-      blend(pixels, index, EMERALD, 0.5 - bar);
+      const hole = sdCircle(px, py, 256, 256, dot);
+      blend(pixels, index, BG, 0.5 - hole);
     }
   }
   return pixels;

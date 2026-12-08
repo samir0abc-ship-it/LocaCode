@@ -5,6 +5,7 @@ import type { ApprovalRequest } from '../../shared/types';
 import { classifyCommand } from '../../core/permissions/risk';
 import { Badge, Button, Empty, IconButton, Notice, Panel, Spinner } from '../components';
 import TerminalConsole from '../TerminalConsole';
+import { locator } from '../navigation';
 
 interface Output {
   command: string;
@@ -131,14 +132,14 @@ export default function TerminalPanel({
   const consoleText = live || (outputs[0] ? `${outputs[0].stdout}${outputs[0].stderr ? `\n${outputs[0].stderr}` : ''}` : '');
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_300px] gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-2">
       <Panel
         title="Terminal"
         subtitle="Approval-gated · timeout-bounded · output redacted · streamed to a read-only console"
-        className="min-h-0"
+        className="min-h-0 flex-1"
         bodyClassName="flex min-h-0 flex-col gap-2 p-2.5"
         actions={
-          <IconButton label="Clear output" onClick={() => { setOutputs([]); setLive(''); }}>
+          <IconButton label="Clear output" onClick={() => { setOutputs([]); setLive(''); }} {...locator('terminal.clear')}>
             <Trash2 size={12} />
           </IconButton>
         }
@@ -178,13 +179,13 @@ export default function TerminalPanel({
           <Notice tone="warn" title={`Approval required: ${pending.command}`}>
             <p>{pending.approval.detail}</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <Button size="sm" variant="primary" onClick={() => void approveAndRun()} disabled={busy}>
+              <Button size="sm" variant="primary" onClick={() => void approveAndRun()} disabled={busy} {...locator('terminal.approval.approve')}>
                 <ShieldCheck size={12} /> Approve & run
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => void checkAndRun()} disabled={busy}>
-                Check approval & run
+              <Button size="sm" variant="ghost" onClick={() => void checkAndRun()} disabled={busy} {...locator('terminal.approval.check')}>
+                Check approval &amp; run
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
+              <Button size="sm" variant="ghost" onClick={() => setPending(null)} {...locator('terminal.approval.dismiss')}>
                 Dismiss
               </Button>
             </div>
@@ -194,7 +195,7 @@ export default function TerminalPanel({
         <TerminalConsole text={consoleText} className="min-h-0 flex-1" />
 
         {outputs.length > 0 && (
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[10px] text-slate-500" {...locator('terminal.history')}>
             {outputs.slice(0, 6).map((output, index) => (
               <button
                 key={`${output.command}-${index}`}
@@ -210,7 +211,7 @@ export default function TerminalPanel({
         )}
       </Panel>
 
-      <Panel title="Git" className="min-h-0" bodyClassName="space-y-2 p-2.5">
+      <Panel title="Git" className="min-h-[120px] shrink-0" bodyClassName="space-y-2 p-2.5">
         {!git ? (
           <Spinner />
         ) : !git.available ? (

@@ -41,6 +41,15 @@ English UI. Apache-2.0. Zero telemetry. Public repo from day 1.
 - Skills are untrusted instruction text. Installing requires approval; enabling injects text into the system prompt; skill files are never executed and never grant permissions.
 - UI palette: calm teal/slate with emerald, sky and rose accents. No yellow, saffron, orange, purple, violet or gradient fills.
 
+## UI shell (Claude Code style)
+- Four anchors only: left sidebar (projects + session history), Work (transcript + composer), Models view (big/small cards, queue, Advanced), right rail (browser, terminal, files, changes, tasks, context). Settings is the ten-tab control center behind the gear / Cmd+, .
+- `src/ui/navigation.ts` is the single source of truth for the screen/control remap, the reachability map, the nav inventory and the shortcuts. `tests/ui-coverage.test.ts` fails if any old control loses its rendered `data-locator`.
+- Hidden is not deleted: every previous control keeps a home (rail tab, Models section, Settings tab, palette, inline card, or conversation). New UI work must extend the remap tables and the coverage test instead of dropping a control.
+- Button grids become menus: task transitions use the Advance state menu (valid transitions only) and statuses use a dropdown. Every icon-only button needs a tooltip; destructive actions confirm.
+- Approvals appear inline where requested, in the Changes queue, and in the approvals history. Read-only surfaces stay read-only (Context).
+- Sessions and transcripts are local-only (`localStorage`); no account, no telemetry, no remote session store.
+- Shortcuts: Cmd+1 Work, Cmd+2 Models, Cmd+J rail, Cmd+K palette, Cmd+, Settings. Coach marks run once and are skippable.
+
 ## Style
 TypeScript strict; small focused modules; explicit JSON schemas for tools; tests for safety/routing/RAG/patching/verification; boring reliable tech over clever hacks.
 

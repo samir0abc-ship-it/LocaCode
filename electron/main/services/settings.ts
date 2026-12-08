@@ -22,6 +22,17 @@ export interface AppSettings {
    */
   visionEnabled: boolean;
   llamaServer: LlamaServerSettings;
+  /**
+   * Commands whose text contains any entry are refused before an approval is created. This is a
+   * local safety net: it can only block, never auto-approve.
+   */
+  commandDenyList: string[];
+  /** Which downloaded model serves each routing slot. */
+  modelRoles?: { big?: string; small?: string };
+  /** Optional default mirror for model pulls, passed to the downloader as --mirror. */
+  downloadMirror?: string;
+  /** Rail behaviour on launch. */
+  autoOpenAux?: 'remember' | 'closed' | 'context';
 }
 
 /**
@@ -45,13 +56,15 @@ export interface LlamaServerSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   version: 1,
   mode: 'balanced',
-  theme: 'light',
+  theme: 'dark',
   allowNetworkResearch: false,
   terminalTimeoutMs: 120_000,
   maxContextTokens: 8192,
   enginePreference: 'auto',
   visionEnabled: false,
   llamaServer: { contextSize: 8192, gpuLayers: -1, autoStart: false },
+  commandDenyList: [],
+  autoOpenAux: 'remember',
 };
 
 /**

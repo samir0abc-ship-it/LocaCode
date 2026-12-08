@@ -871,6 +871,17 @@ export class AppController {
     diff?: string;
     command?: string;
   }): ApprovalRequest {
+    const command = input.command?.trim();
+    if (command) {
+      const denied = (this.settings.commandDenyList ?? []).find((entry) =>
+        entry ? command.toLowerCase().includes(entry.toLowerCase()) : false,
+      );
+      if (denied) {
+        throw new LocaError('PERMISSION_DENIED', `Command blocked by the deny list (${denied}).`, {
+          details: { command },
+        });
+      }
+    }
     return this.permissions.request(input);
   }
 

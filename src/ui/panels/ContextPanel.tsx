@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Archive, Gauge, Layers, ShieldCheck } from 'lucide-react';
 import type { ProjectSummary } from '../../shared/ipc';
 import { Badge, Empty, Notice, Panel } from '../components';
+import { locator } from '../navigation';
 
 const THRESHOLDS = [
   { level: '0.70', action: 'Warn', detail: 'Show the pressure gauge and start extraction planning.' },
@@ -22,14 +23,14 @@ export default function ContextPanel({ project }: { project: ProjectSummary | nu
   }, [api, project?.root]);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_400px] gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto" {...locator('context.readonly')}>
       <Panel
-        title="Context & compaction"
+        title="Context & compaction (read-only)"
         subtitle="Token pressure is measured before every large read, tool output and model switch. No silent truncation."
-        className="min-h-0"
+        className="min-h-0 shrink-0"
       >
-        <div className="space-y-4">
-          <div className="grid gap-2 sm:grid-cols-3">
+        <div className="space-y-3">
+          <div className="grid gap-2">
             {THRESHOLDS.map((item) => (
               <div key={item.level} className="rounded-lg border border-ink-800 bg-ink-950/60 p-3">
                 <div className="flex items-center justify-between">
@@ -58,7 +59,7 @@ export default function ContextPanel({ project }: { project: ProjectSummary | nu
             </ul>
           </Notice>
 
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2">
             <div className="rounded-lg border border-ink-800 bg-ink-950/60 p-3">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-300"><Gauge size={14} /> Token accounting</p>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
@@ -95,7 +96,7 @@ export default function ContextPanel({ project }: { project: ProjectSummary | nu
         </div>
       </Panel>
 
-      <Panel title="ProjectState.md" subtitle={project?.root} className="min-h-0">
+      <Panel title="ProjectState.md" subtitle={project?.root} className="min-h-[160px] flex-1">
         {!project ? (
           <Empty title="No project open" body="Open a folder to view its verified work ledger." />
         ) : state ? (

@@ -181,7 +181,7 @@ export default function BrowserPanel({ onSendToChat }: { onSendToChat?: () => vo
       }
       bodyClassName="flex flex-col overflow-hidden p-0"
     >
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-800 px-2.5 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-800 px-2.5 py-2" data-locator="browser.toolbar">
         <Button
           size="xs"
           variant="ghost"
