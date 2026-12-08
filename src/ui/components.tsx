@@ -154,7 +154,7 @@ export function Notice({
       {onDismiss && (
         <button
           onClick={onDismiss}
-          className="absolute right-1.5 top-1.5 rounded p-0.5 text-current/60 hover:text-current"
+          className="absolute right-1.5 top-1.5 rounded p-0.5 opacity-60 transition hover:opacity-100"
           aria-label="Dismiss"
         >
           <X size={12} />
