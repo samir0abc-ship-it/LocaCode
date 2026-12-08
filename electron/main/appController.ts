@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { dialog, BrowserWindow } from 'electron';
+import { dialog, shell, BrowserWindow } from 'electron';
+import type { WebContents } from 'electron';
 import type {
   ApprovalRequest,
   DownloadProgress,
@@ -15,11 +16,13 @@ import type {
 } from '../../src/shared/types';
 import type {
   AppInfo,
+  BrowserCapture,
   ChatMessageInput,
   ChatResponse,
   ConnectorInfo,
   DiagnosticsBundle,
   EngineStartResponse,
+  EngineInstallResponse,
   HardwarePayload,
   ModelConsoleResponse,
   ProjectSummary,
@@ -53,6 +56,8 @@ import { FileArtifactSink, FileMemorySink } from './services/artifacts';
 import { MockEngineAdapter, EngineManager } from '../../src/core/engine/adapters';
 import { ManagedLlamaAdapter, OpenAICompatibleAdapter, UnavailableEngineAdapter } from './services/engines';
 import { LlamaServerSupervisor, buildLlamaArgs, type StartOptions } from './services/llamaServer';
+import { installLlamaServer } from './services/llamaInstaller';
+import { captureWebContents, ensureScreenshotIgnore, saveScreenshot, screenshotDir, screenshotFileName } from './services/screenshots';
 import { ModelConsole } from '../../src/core/model/console';
 import { parseAppCommand, modelUsage } from '../../src/core/model/command';
 import { recommendTier } from '../../src/core/hardware';
@@ -64,6 +69,16 @@ import { ContextManager } from '../../src/core/context/compaction';
 import { ContextGuard } from '../../src/core/context/autocompact';
 import { HeuristicTokenCounter } from '../../src/core/context/tokens';
 import { ToolRegistry, workspaceToolDefinitions } from '../../src/core/tools/registry';
+import {
+  buildAgentSystemPrompt,
+  runAgentTurn,
+  toEngineTools,
+  truncateToolOutput,
+  type AgentEvent,
+  type AgentToolOutcome,
+  type PendingToolCall,
+} from '../../src/core/agent/loop';
+import type { EngineAdapter, EngineMessage } from '../../src/core/engine/adapters';
 import { buildGuidancePrompt } from '../../src/core/project/guidance';
 import { BUNDLED_CONNECTORS } from '../../src/core/connectors/registry';
 import { assertNoSecrets } from '../../src/core/security/secrets';
@@ -82,7 +97,7 @@ export class AppController {
   readonly paths: AppPaths;
   readonly git = new GitService();
   readonly permissions = new PermissionManager();
-  readonly terminal = new TerminalService();
+  readonly terminal = new TerminalService(() => this.git.binDir);
 
   private settingsStore!: SettingsStore;
   private catalog!: FileCatalogRepository;
@@ -96,6 +111,7 @@ export class AppController {
   private updates!: UpdateService;
   private artifacts!: FileArtifactSink;
   private llama!: LlamaServerSupervisor;
+  private browserGuest?: WebContents;
   private context!: ContextManager;
   private guard!: ContextGuard;
   private tools!: ToolRegistry;
@@ -104,6 +120,12 @@ export class AppController {
   private projectStateIO?: WorkspaceProjectStateIO;
   private readonly downloads = new Map<string, DownloadProgress>();
   private readonly logs: string[] = [];
+  private agentSession?: {
+    adapter: EngineAdapter;
+    modelId: string;
+    messages: EngineMessage[];
+    pending?: PendingToolCall;
+  };
   private emit: Emit = () => undefined;
 
   constructor(private readonly options: ControllerOptions) {
@@ -145,6 +167,9 @@ export class AppController {
     await this.skills.init();
     this.catalog = new FileCatalogRepository(this.paths.catalogFile);
     await this.catalog.init();
+    // Resolve Git once so the integrated terminal and gates inherit its folder on PATH even when
+    // the user installed Git for Windows without adding it to the system PATH.
+    await this.git.detect();
 
     this.secrets = new SecretStore(this.paths.secretsFile);
     await this.secrets.init();
@@ -373,6 +398,8 @@ export class AppController {
     const target = this.chatTarget();
     const modelId = target?.modelId ?? 'locacode-mock';
     const guidance = await this.guidancePrompt(mode, modelId, skills.names).catch(() => '');
+    // A new turn replaces any unanswered approval from the previous one.
+    this.agentSession = undefined;
     // Auto-compaction is measured before the turn; nothing is truncated silently.
     this.context.setMessages(
       messages.map((message, index) => ({
@@ -384,7 +411,11 @@ export class AppController {
     );
     const turn = await this.guard.guardChatTurn(lastUser.slice(0, 40) || 'chat');
     const pressure = turn.pressure.pressure;
+
     if (!target) {
+      if (this.options.mock && this.workspace && this.tools.list().length > 0) {
+        return this.mockAgentChat(messages, mode, guidance, skills.prompt, turn, activeSkills);
+      }
       const text = [
         this.noEngineMessage(),
         '',
@@ -405,11 +436,6 @@ export class AppController {
       return { text, modelId: 'locacode-mock', compacted: turn.compacted, pressure, ...activeSkills };
     }
 
-    const systemMessages: ChatMessageInput[] = [
-      ...(guidance ? [{ role: 'system' as const, content: guidance }] : []),
-      ...(skills.prompt ? [{ role: 'system' as const, content: skills.prompt }] : []),
-    ];
-    const withSkills: ChatMessageInput[] = [...systemMessages, ...messages];
     try {
       const { adapter } = await this.engineManager.load({
         modelId: target.modelId,
@@ -417,22 +443,277 @@ export class AppController {
         contextWindow: this.settings.maxContextTokens,
         offload: { gpuLayers: 0, kvCacheType: 'q8_0', moeExpertOffload: false, mmap: true, mlock: false, flashAttention: false, batchSize: 256, threads: 4 },
       });
-      let text = '';
-      for await (const chunk of adapter.chat({ modelId: target.modelId, messages: withSkills })) {
-        if (chunk.delta) {
-          text += chunk.delta;
-          this.emit('chat:chunk', { delta: chunk.delta, done: false });
-        }
-        if (chunk.done) break;
-      }
-      this.emit('chat:chunk', { delta: '', done: true });
-      return { text, modelId: target.modelId, compacted: turn.compacted, pressure, ...activeSkills };
+      const agentMessages: EngineMessage[] = [
+        ...this.agentSystemMessages(mode, target.modelId, guidance, skills.prompt),
+        ...this.engineMessages(messages),
+      ];
+      return await this.runAgent(adapter, target.modelId, agentMessages, mode, turn, activeSkills);
     } catch (error) {
       const message = toLocaError(error).message;
       this.emit('chat:chunk', { delta: message, done: false });
       this.emit('chat:chunk', { delta: '', done: true });
       return { text: message, warning: message, compacted: turn.compacted, pressure, ...activeSkills };
     }
+  }
+
+  /** Deterministic demo of the agent loop in --mock mode. It still runs real tools, read-only. */
+  private async mockAgentChat(
+    messages: ChatMessageInput[],
+    mode: ReasoningMode,
+    guidance: string,
+    skillsPrompt: string,
+    turn: { compacted: boolean; pressure: { pressure: number } },
+    activeSkills: { skills?: string[] },
+  ): Promise<ChatResponse> {
+    this.mockEngine.setScripts([
+      { text: '', toolCalls: [{ id: 'mock-call-1', name: 'list_files', arguments: '{}' }] },
+      {
+        text:
+          'Mock agent round-trip complete: I requested `list_files`, received the real project tree from the workspace, and stopped. ' +
+          'No inference happened. Start the local engine in Settings → Engine (or configure a remote endpoint) for actual reasoning.',
+      },
+    ]);
+    await this.mockEngine.load({
+      modelId: 'locacode-mock',
+      tier: 'nano',
+      contextWindow: this.settings.maxContextTokens,
+      offload: { gpuLayers: 0, kvCacheType: 'q8_0', moeExpertOffload: false, mmap: true, mlock: false, flashAttention: false, batchSize: 256, threads: 4 },
+    });
+    const agentMessages: EngineMessage[] = [
+      ...this.agentSystemMessages(mode, 'locacode-mock', guidance, skillsPrompt),
+      ...this.engineMessages(messages),
+    ];
+    return this.runAgent(this.mockEngine, 'locacode-mock', agentMessages, mode, turn, activeSkills);
+  }
+
+  /**
+   * Converts chat history into engine messages. Screenshots ride along only when the user enabled
+   * vision in Settings; a text-only model would otherwise reject the request.
+   */
+  private engineMessages(messages: ChatMessageInput[]): EngineMessage[] {
+    return messages.map((message) => {
+      const images = message.role === 'user' ? this.acceptedImages(message.images) : [];
+      if (!images.length) return { role: message.role, content: message.content };
+      const marker = images.length === 1 ? '[screenshot attached]' : `[${images.length} screenshots attached]`;
+      if (!this.settings.visionEnabled) {
+        return {
+          role: message.role,
+          content: `${message.content}\n\n${marker} Vision is off in Settings \u2192 Engine, so the image was not sent. The PNG is saved under .locacode/screenshots.`,
+        };
+      }
+      return { role: message.role, content: `${message.content}\n\n${marker}`, images };
+    });
+  }
+
+  /** Only small, real PNG/JPEG/WebP data URLs are forwarded; at most four per message. */
+  private acceptedImages(images: string[] | undefined): string[] {
+    if (!images?.length) return [];
+    return images
+      .filter((image) => /^data:image\/(png|jpe?g|webp);base64,/i.test(image) && image.length <= 8 * 1024 * 1024)
+      .slice(0, 4);
+  }
+
+  private agentSystemMessages(
+    mode: ReasoningMode,
+    modelId: string,
+    guidance: string,
+    skillsPrompt: string,
+  ): EngineMessage[] {
+    const root = this.workspace?.root;
+    const prompt = buildAgentSystemPrompt({
+      mode,
+      modelId,
+      ...(root ? { projectName: path.basename(root), projectRoot: root } : {}),
+      toolNames: this.tools.list().map((tool) => tool.name),
+    });
+    const system: EngineMessage[] = [];
+    if (guidance) system.push({ role: 'system', content: guidance });
+    if (skillsPrompt) system.push({ role: 'system', content: skillsPrompt });
+    system.push({ role: 'system', content: prompt });
+    return system;
+  }
+
+  private async runAgent(
+    adapter: EngineAdapter,
+    modelId: string,
+    messages: EngineMessage[],
+    mode: ReasoningMode,
+    turn: { compacted: boolean; pressure: { pressure: number } },
+    activeSkills: { skills?: string[] },
+  ): Promise<ChatResponse> {
+    void mode;
+    this.agentSession = { adapter, modelId, messages };
+    const tools = toEngineTools(this.tools.list());
+    const result = await runAgentTurn({
+      engine: adapter,
+      modelId,
+      messages,
+      tools,
+      executeTool: (name, args) => this.executeAgentTool(name, args),
+      onEvent: (event) => this.forwardAgentEvent(event),
+    });
+    return this.finishAgentRun(result, turn, activeSkills);
+  }
+
+  /** Text streams through the existing chunk channel; structured tool activity uses chat:event. */
+  private forwardAgentEvent(event: AgentEvent): void {
+    if (event.type === 'text') {
+      this.emit('chat:chunk', { delta: event.delta, done: false });
+      return;
+    }
+    this.emit('chat:event', event);
+  }
+
+  private finishAgentRun(
+    result: Awaited<ReturnType<typeof runAgentTurn>>,
+    turn: { compacted: boolean; pressure: { pressure: number } },
+    activeSkills: { skills?: string[] },
+  ): ChatResponse {
+    const pressure = turn.pressure.pressure;
+    if (this.agentSession) this.agentSession.messages = result.messages;
+    if (result.status === 'awaiting-approval' && result.pending) {
+      if (this.agentSession) this.agentSession.pending = result.pending;
+    } else {
+      this.agentSession = undefined;
+    }
+    this.emit('chat:chunk', { delta: '', done: true });
+    return {
+      text: result.text,
+      ...(this.agentSession ? { modelId: this.agentSession.modelId } : {}),
+      steps: result.steps,
+      compacted: turn.compacted,
+      pressure,
+      ...activeSkills,
+      ...(result.pending
+        ? {
+            awaitingApproval: {
+              approvalId: result.pending.approvalId,
+              tool: result.pending.name,
+              summary: result.pending.summary,
+            },
+          }
+        : {}),
+      ...(result.error ? { warning: result.error } : {}),
+    };
+  }
+
+  /**
+   * Executes one model-requested tool. Reads run immediately. Writes and commands create a real
+   * approval with a diff/command preview and pause the turn until the user decides.
+   */
+  private async executeAgentTool(name: string, args: Record<string, unknown>): Promise<AgentToolOutcome> {
+    const descriptor = this.tools.list().find((tool) => tool.name === name);
+    if (!descriptor) return { status: 'error', output: `Unknown tool: ${name}` };
+    if (descriptor.permission === 'write') {
+      const target = String(args.path ?? '');
+      const diff = await this.buildWriteDiff(target, String(args.content ?? ''));
+      const approval = this.permissions.requestWrite(target || 'file', diff);
+      if (approval.status !== 'approved') {
+        return {
+          status: 'approval-required',
+          output: '',
+          approvalId: approval.id,
+          summary: `Write ${target || 'file'} (${String(args.content ?? '').length} chars)`,
+        };
+      }
+      return this.toolOutcome(await this.tools.run(name, args, { approvalId: approval.id }));
+    }
+    if (descriptor.permission === 'exec') {
+      const command = String(args.command ?? '');
+      const { approval } = this.permissions.requestCommand(command, 'Requested by the chat agent.');
+      if (approval.status !== 'approved') {
+        return {
+          status: 'approval-required',
+          output: '',
+          approvalId: approval.id,
+          summary: `Run: ${command}`,
+        };
+      }
+      return this.toolOutcome(await this.tools.run(name, args, { approvalId: approval.id }));
+    }
+    if (descriptor.permission !== 'read') {
+      return { status: 'error', output: `The ${name} tool requires ${descriptor.permission} approval, which chat does not grant automatically.` };
+    }
+    return this.toolOutcome(await this.tools.run(name, args));
+  }
+
+  private toolOutcome(result: { ok: boolean; output: string; error?: string }): AgentToolOutcome {
+    return result.ok
+      ? { status: 'ok', output: result.output }
+      : { status: 'error', output: result.error ?? 'Tool failed without an error message.' };
+  }
+
+  private async buildWriteDiff(target: string, content: string): Promise<string> {
+    let previous = '';
+    try {
+      if (target) previous = await this.requireWorkspace().readText(target, 400_000);
+    } catch {
+      previous = '';
+    }
+    const oldLines = previous ? previous.split('\n') : [];
+    const newLines = content.split('\n');
+    const lines = [
+      `--- a/${target || 'file'}`,
+      `+++ b/${target || 'file'}`,
+      `@@ ${oldLines.length} lines -> ${newLines.length} lines @@`,
+      ...oldLines.slice(0, 200).map((line) => `-${line}`),
+      ...newLines.slice(0, 200).map((line) => `+${line}`),
+    ];
+    const diff = lines.join('\n');
+    return diff.length > 20_000 ? `${diff.slice(0, 20_000)}\n[diff truncated for review]` : diff;
+  }
+
+  /** Continues the paused turn after the user approves the pending tool call. */
+  async resumeChat(approvalId: string): Promise<ChatResponse> {
+    const session = this.agentSession;
+    if (!session?.pending) return { text: 'No agent turn is waiting for approval.' };
+    const pending = session.pending;
+    if (pending.approvalId !== approvalId) {
+      return { text: `Approval ${approvalId} does not belong to the waiting ${pending.name} call.` };
+    }
+    this.permissions.assertApproved(approvalId);
+    const result = await this.tools.run(pending.name, pending.args, { approvalId });
+    const output = result.ok ? result.output : (result.error ?? 'Tool failed.');
+    session.messages.push({
+      role: 'tool',
+      toolCallId: pending.toolCallId,
+      content: truncateToolOutput(output),
+    });
+    session.pending = undefined;
+    const run = await runAgentTurn({
+      engine: session.adapter,
+      modelId: session.modelId,
+      messages: session.messages,
+      tools: toEngineTools(this.tools.list()),
+      executeTool: (name, args) => this.executeAgentTool(name, args),
+      onEvent: (event) => this.forwardAgentEvent(event),
+    });
+    return this.finishAgentRun(run, { compacted: false, pressure: { pressure: 0 } }, {});
+  }
+
+  /** Rejects the pending tool call but lets the model continue with that evidence. */
+  async cancelChat(approvalId: string): Promise<ChatResponse> {
+    const session = this.agentSession;
+    if (!session?.pending) return { text: 'No agent turn is waiting for approval.' };
+    const pending = session.pending;
+    if (pending.approvalId !== approvalId) {
+      return { text: `Approval ${approvalId} does not belong to the waiting ${pending.name} call.` };
+    }
+    session.messages.push({
+      role: 'tool',
+      toolCallId: pending.toolCallId,
+      content: 'The user rejected this tool call. Do not retry it unless they explicitly ask.',
+    });
+    session.pending = undefined;
+    const run = await runAgentTurn({
+      engine: session.adapter,
+      modelId: session.modelId,
+      messages: session.messages,
+      tools: toEngineTools(this.tools.list()),
+      executeTool: (name, args) => this.executeAgentTool(name, args),
+      onEvent: (event) => this.forwardAgentEvent(event),
+    });
+    return this.finishAgentRun(run, { compacted: false, pressure: { pressure: 0 } }, {});
   }
 
   /**
@@ -951,6 +1232,7 @@ export class AppController {
       contextSize: Math.min(model.contextWindow || 8192, config.contextSize || this.settings.maxContextTokens),
       gpuLayers,
       ...(config.threads ? { threads: config.threads } : {}),
+      ...(config.mmprojPath ? { mmprojPath: config.mmprojPath } : {}),
       ...(config.port ? { port: config.port } : {}),
     };
   }
@@ -984,6 +1266,63 @@ export class AppController {
   async engineStatus(): Promise<EngineRuntimeStatus> {
     await this.llama.resolveBinary();
     return this.composeEngineStatus();
+  }
+
+  /**
+   * Downloads the official llama.cpp CPU build into app data. Network access is approval-gated;
+   * installation never executes the binary. Starting it still asks for separate exec approval.
+   */
+  async engineInstall(approvalId?: string): Promise<EngineInstallResponse> {
+    if (!approvalId) {
+      const approval = this.permissions.request({
+        tier: 'network',
+        title: 'Install llama-server',
+        detail:
+          'Download the official llama.cpp CPU build from GitHub releases and extract it into the LocaCode data folder. No model weights are downloaded and nothing is executed.',
+      });
+      if (approval.status !== 'approved') {
+        return {
+          ok: false,
+          approvalRequired: true,
+          approval,
+          lines: ['Network approval is required before downloading llama-server.'],
+        };
+      }
+    } else {
+      this.permissions.assertApproved(approvalId);
+    }
+
+    try {
+      const result = await installLlamaServer({
+        runtimeDir: this.paths.runtime,
+        onProgress: (progress) => this.emit('engine:installProgress', progress),
+      });
+      const next: LlamaServerSettings = { ...this.settings.llamaServer, binaryPath: result.binaryPath };
+      delete next.trustedBinary;
+      await this.settingsStore.update({ llamaServer: next });
+      await this.llama.resolveBinary(true);
+      this.log(`Installed llama-server ${result.version} at ${result.binaryPath}`);
+      return {
+        ok: true,
+        version: result.version,
+        asset: result.asset,
+        binaryPath: result.binaryPath,
+        bytes: result.bytes,
+        sha256: result.sha256,
+        totalSeconds: result.totalSeconds,
+        lines: [
+          `Installed llama-server ${result.version}.`,
+          `Asset: ${result.asset} (${(result.bytes / 1024 / 1024).toFixed(1)} MB)`,
+          `Path: ${result.binaryPath}`,
+          `SHA-256: ${result.sha256}`,
+          'The binary is installed but not trusted until you start it and approve the exec request.',
+        ],
+      };
+    } catch (error) {
+      const message = toLocaError(error).message;
+      this.log(`llama-server install failed: ${message}`);
+      return { ok: false, lines: [message] };
+    }
   }
 
   async engineStart(approvalId?: string): Promise<EngineStartResponse> {
@@ -1028,6 +1367,62 @@ export class AppController {
   engineLogs(): string[] {
     return this.llama.logs();
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // In-app browser (webview guest owned by the window; capture lives in main)
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Remembers the guest webContents created by the renderer's <webview>. Only one browser tab
+   * exists, so a stale guest is simply replaced. Popups are redirected into the same view.
+   */
+  attachBrowserGuest(guest: WebContents): void {
+    this.browserGuest = guest;
+    guest.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void guest.loadURL(url).catch(() => undefined);
+      return { action: 'deny' };
+    });
+    // A page must not be able to navigate the guest to file:, javascript: or app schemes.
+    guest.on('will-navigate', (event, url) => {
+      if (url !== 'about:blank' && !/^https?:\/\//i.test(url)) event.preventDefault();
+    });
+    this.emit('browser:guestReady', {});
+  }
+
+  /**
+   * Captures the browser page. Screenshots are saved to `.locacode/screenshots` inside the open
+   * project (gitignored) or app-data artifacts when no project is open. Nothing leaves the machine.
+   */
+  async browserCapture(options: { fullPage?: boolean } = {}): Promise<BrowserCapture> {
+    const guest = this.browserGuest;
+    if (!guest || guest.isDestroyed()) {
+      throw new LocaError('VALIDATION', 'Open the Browser panel and load a page before taking a screenshot.');
+    }
+    const outcome = await captureWebContents(guest, { fullPage: Boolean(options.fullPage) });
+    const name = screenshotFileName(new Date(), outcome.fullPage);
+    const directory = screenshotDir(this.workspace?.root, this.paths.artifacts);
+    if (this.workspace) await ensureScreenshotIgnore(directory);
+    const saved = await saveScreenshot(directory, name, outcome.png);
+    this.log(`Captured browser screenshot ${name} (${outcome.width}x${outcome.height}).`);
+    return {
+      name,
+      dataUrl: `data:image/png;base64,${outcome.png.toString('base64')}`,
+      width: outcome.width,
+      height: outcome.height,
+      bytes: outcome.png.length,
+      fullPage: outcome.fullPage,
+      path: saved,
+      ...(outcome.note ? { note: outcome.note } : {}),
+    };
+  }
+
+  browserOpenExternal(url: string): void {
+    if (!/^https?:\/\//i.test(url)) {
+      throw new LocaError('VALIDATION', 'Only http(s) links can be opened in the system browser.');
+    }
+    void shell.openExternal(url);
+  }
+
 
   /**
    * Auto-start is opt-in and only launches the exact binary the user approved once. A changed path
@@ -1122,9 +1517,17 @@ export class AppController {
     );
   }
 
-  /** Tool gate: reads pass, writes/exec queue an approval and are refused until it is granted. */
-  private gateTool(permission: ToolInfo['permission'], tool: string): void {
+  /** Tool gate: reads pass; writes/exec need an approved approval for this exact run. */
+  private gateTool(
+    permission: ToolInfo['permission'],
+    tool: string,
+    context?: { approvalId?: string },
+  ): void {
     if (permission === 'read') return;
+    if (context?.approvalId) {
+      this.permissions.assertApproved(context.approvalId);
+      return;
+    }
     const approval = this.permissions.request({
       tier: permission === 'network' ? 'network' : permission === 'destructive' ? 'destructive' : permission,
       title: `Tool: ${tool}`,

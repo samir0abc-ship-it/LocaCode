@@ -26,6 +26,11 @@ export interface EngineToolCall {
 export interface EngineMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  /**
+   * Data-URL images attached to a user message (screenshots). Only sent when the user has enabled
+   * vision in Settings; the adapter forwards them as OpenAI `image_url` content parts.
+   */
+  images?: string[];
   /** Set on tool result messages. */
   toolCallId?: string;
   /** Set on assistant messages that requested tools. */

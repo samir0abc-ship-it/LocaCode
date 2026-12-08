@@ -41,6 +41,10 @@ export default function SettingsPanel({ info, onInfoChanged }: { info: AppInfo |
   const [engineBusy, setEngineBusy] = useState(false);
   const [engineMessage, setEngineMessage] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] = useState<ApprovalRequest | null>(null);
+  const [installBusy, setInstallBusy] = useState(false);
+  const [installProgress, setInstallProgress] = useState<{ received: number; total: number; percent: number } | null>(null);
+  const [installMessage, setInstallMessage] = useState<string | null>(null);
+  const [installApproval, setInstallApproval] = useState<ApprovalRequest | null>(null);
 
   useEffect(() => {
     if (!api) return;
@@ -55,6 +59,11 @@ export default function SettingsPanel({ info, onInfoChanged }: { info: AppInfo |
       void api.engine.status().then(setEngine).catch(() => undefined);
     }, 5000);
     return () => window.clearInterval(timer);
+  }, [api]);
+
+  useEffect(() => {
+    if (!api) return;
+    return api.engine.onInstallProgress((progress) => setInstallProgress(progress));
   }, [api]);
 
   const update = (patch: Record<string, unknown>) => setSettings((current) => ({ ...current, ...patch }));
@@ -113,6 +122,34 @@ export default function SettingsPanel({ info, onInfoChanged }: { info: AppInfo |
   const refreshEngine = async () => {
     if (!api) return;
     setEngine(await api.engine.status());
+  };
+
+  const installEngine = async (approvalId?: string) => {
+    if (!api) return;
+    setInstallBusy(true);
+    setInstallMessage(null);
+    setInstallProgress(null);
+    try {
+      const result = await api.engine.install(approvalId);
+      if (result.approvalRequired && result.approval) {
+        setInstallApproval(result.approval);
+        setInstallMessage('Approve the download to install the official llama.cpp CPU build.');
+        return;
+      }
+      setInstallApproval(null);
+      setInstallMessage(result.lines.join('\n'));
+      if (result.ok) await refreshEngine();
+    } catch (error) {
+      setInstallMessage((error as Error).message);
+    } finally {
+      setInstallBusy(false);
+    }
+  };
+
+  const approveAndInstall = async () => {
+    if (!api || !installApproval) return;
+    await api.permissions.decide(installApproval.id, true);
+    await installEngine(installApproval.id);
   };
 
   const startEngine = async () => {
@@ -218,6 +255,15 @@ export default function SettingsPanel({ info, onInfoChanged }: { info: AppInfo |
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   <Button
                     size="xs"
+                    variant="ghost"
+                    onClick={() => void installEngine()}
+                    disabled={installBusy || engineBusy}
+                    title="Download the official llama.cpp CPU build into LocaCode app data"
+                  >
+                    {installBusy ? <Spinner /> : <Download size={10} />} Install engine
+                  </Button>
+                  <Button
+                    size="xs"
                     variant="primary"
                     onClick={() => void startEngine()}
                     disabled={engineBusy || engine?.state === 'running' || engine?.state === 'starting'}
@@ -260,6 +306,47 @@ export default function SettingsPanel({ info, onInfoChanged }: { info: AppInfo |
               )}
 
               {engineMessage && <p className="mt-1 text-[10px] text-slate-400">{engineMessage}</p>}
+
+              {installApproval && (
+                <Notice tone="warn" title="Approval needed" onDismiss={() => setInstallApproval(null)}>
+                  <p className="mb-1.5">{installApproval.detail}</p>
+                  <div className="flex gap-1.5">
+                    <Button size="xs" variant="primary" onClick={() => void approveAndInstall()} disabled={installBusy}>
+                      <ShieldCheck size={10} /> Approve &amp; download
+                    </Button>
+                    <Button size="xs" variant="ghost" onClick={() => setInstallApproval(null)} disabled={installBusy}>
+                      Cancel
+                    </Button>
+                  </div>
+                </Notice>
+              )}
+
+              {installBusy && installProgress && (
+                <div className="mt-2">
+                  <div className="h-1 overflow-hidden rounded bg-ink-800">
+                    <div
+                      className="h-1 rounded bg-accent-500 transition-all"
+                      style={{ width: `${installProgress.percent}%` }}
+                    />
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    {installProgress.percent}% · {(installProgress.received / 1024 / 1024).toFixed(1)} MB
+                    {installProgress.total > 0 ? ` of ${(installProgress.total / 1024 / 1024).toFixed(1)} MB` : ''}
+                  </p>
+                </div>
+              )}
+
+              {installMessage && (
+                <pre className="mono mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded border border-ink-800 bg-ink-950 p-2 text-[9px] leading-relaxed text-slate-400">
+                  {installMessage}
+                </pre>
+              )}
+
+              <p className="mt-1 text-[10px] leading-relaxed text-slate-600">
+                Install engine downloads the official llama.cpp CPU build from GitHub (network approval once),
+                extracts it under app data, and records the path. No model weights are bundled. Starting the
+                engine still asks for a separate exec approval.
+              </p>
 
               <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
                 <Field label="Model">
@@ -323,6 +410,21 @@ export default function SettingsPanel({ info, onInfoChanged }: { info: AppInfo |
                   className="h-3.5 w-3.5 accent-teal-500"
                 />
                 Start automatically on launch (approved binary only)
+              </label>
+              <label className="mt-1.5 flex items-start gap-2 text-[10px] text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.visionEnabled)}
+                  onChange={(event) => update({ visionEnabled: event.target.checked })}
+                  className="mt-0.5 h-3.5 w-3.5 accent-teal-500"
+                />
+                <span>
+                  Send screenshots to the model (vision)
+                  <span className="mt-0.5 block text-[9px] leading-relaxed text-slate-600">
+                    Requires a vision-capable model: a llama.cpp build loaded with an mmproj projector, or a remote
+                    OpenAI-compatible vision model. Off by default because text-only models reject image input.
+                  </span>
+                </span>
               </label>
               {engine && engine.logs.length > 0 && (
                 <pre className="mono mt-2 max-h-32 overflow-auto rounded border border-ink-800 bg-ink-950 p-2 text-[9px] leading-relaxed text-slate-400">

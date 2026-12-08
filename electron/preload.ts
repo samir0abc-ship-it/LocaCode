@@ -30,7 +30,10 @@ const api: LocaCodeApi = {
   },
   chat: {
     send: (messages, mode) => invoke(IPC.chatSend, messages, mode),
+    resume: (approvalId) => invoke(IPC.chatResume, approvalId),
+    cancel: (approvalId) => invoke(IPC.chatCancel, approvalId),
     onChunk: (listener) => subscribe(IPC.chatChunk, listener),
+    onEvent: (listener) => subscribe(IPC.chatEvent, listener),
   },
   project: {
     open: (target?: string) => invoke(IPC.projectOpen, target),
@@ -100,8 +103,15 @@ const api: LocaCodeApi = {
   engine: {
     status: () => invoke(IPC.engineStatus),
     start: (approvalId?: string) => invoke(IPC.engineStart, approvalId),
+    install: (approvalId?: string) => invoke(IPC.engineInstall, approvalId),
+    onInstallProgress: (listener) => subscribe(IPC.engineInstallProgress, listener),
     stop: () => invoke(IPC.engineStop),
     logs: () => invoke(IPC.engineLogs),
+  },
+  browser: {
+    capture: (options) => invoke(IPC.browserCapture, options),
+    openExternal: (url: string) => invoke(IPC.browserOpenExternal, url),
+    onGuestReady: (listener) => subscribe(IPC.browserGuestReady, listener),
   },
   onApprovalRequested: (listener: (approval: ApprovalRequest) => void) =>
     subscribe(IPC.approvalRequested, listener),

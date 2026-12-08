@@ -1,4 +1,13 @@
-import type { EngineAdapter, ChatChunk, ChatRequest, EngineHealth, EngineLoadSpec } from '../../../src/core/engine/adapters';
+import type {
+  EngineAdapter,
+  ChatChunk,
+  ChatRequest,
+  EngineHealth,
+  EngineLoadSpec,
+  EngineMessage,
+  EngineToolCall,
+  EngineToolDefinition,
+} from '../../../src/core/engine/adapters';
 import { LocaError } from '../../../src/core/errors';
 import { HeuristicTokenCounter } from '../../../src/core/context/tokens';
 
@@ -48,8 +57,9 @@ export class OpenAICompatibleAdapter implements EngineAdapter {
         headers: this.headers(),
         body: JSON.stringify({
           model: this.config.model,
-          messages: request.messages,
+          messages: toOpenAiMessages(request.messages),
           stream: true,
+          ...(request.tools?.length ? { tools: toOpenAiTools(request.tools) } : {}),
           ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
           ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
         }),
@@ -63,12 +73,30 @@ export class OpenAICompatibleAdapter implements EngineAdapter {
     }
     if (!response.body) {
       const text = await response.text();
-      const parsed = safeJson(text) as { choices?: Array<{ message?: { content?: string } }> } | null;
-      yield { delta: parsed?.choices?.[0]?.message?.content ?? text, done: true };
+      const parsed = safeJson(text) as {
+        choices?: Array<{ message?: { content?: string; tool_calls?: OpenAiToolCall[] } }>;
+      } | null;
+      const message = parsed?.choices?.[0]?.message;
+      const toolCalls = fromOpenAiToolCalls(message?.tool_calls);
+      yield {
+        delta: message?.content ?? text,
+        done: true,
+        ...(toolCalls.length ? { toolCalls } : {}),
+      };
       return;
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
+    const partialTools = new Map<number, { id?: string; name?: string; args: string }>();
+    const collectTools = (): EngineToolCall[] =>
+      Array.from(partialTools.entries())
+        .sort(([a], [b]) => a - b)
+        .filter(([, item]) => Boolean(item.name))
+        .map(([index, item]) => ({
+          id: item.id ?? `call_${index}`,
+          name: item.name ?? '',
+          arguments: item.args,
+        }));
     let buffer = '';
     while (true) {
       const { done, value } = await reader.read();
@@ -81,15 +109,32 @@ export class OpenAICompatibleAdapter implements EngineAdapter {
         if (!line) continue;
         const payload = line.slice(5).trim();
         if (payload === '[DONE]') {
-          yield { delta: '', done: true };
+          const toolCalls = collectTools();
+          yield { delta: '', done: true, ...(toolCalls.length ? { toolCalls } : {}) };
           return;
         }
-        const parsed = safeJson(payload) as { choices?: Array<{ delta?: { content?: string } }> } | null;
-        const delta = parsed?.choices?.[0]?.delta?.content;
-        if (delta) yield { delta, done: false };
+        const parsed = safeJson(payload) as {
+          choices?: Array<{
+            delta?: {
+              content?: string;
+              tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
+            };
+          }>;
+        } | null;
+        const delta = parsed?.choices?.[0]?.delta;
+        if (delta?.content) yield { delta: delta.content, done: false };
+        for (const call of delta?.tool_calls ?? []) {
+          const index = call.index ?? 0;
+          const current = partialTools.get(index) ?? { args: '' };
+          if (call.id) current.id = call.id;
+          if (call.function?.name) current.name = `${current.name ?? ''}${call.function.name}`;
+          if (call.function?.arguments) current.args += call.function.arguments;
+          partialTools.set(index, current);
+        }
       }
     }
-    yield { delta: '', done: true };
+    const toolCalls = collectTools();
+    yield { delta: '', done: true, ...(toolCalls.length ? { toolCalls } : {}) };
   }
 
   async tokenize(text: string): Promise<number> {
@@ -164,6 +209,77 @@ export class UnavailableEngineAdapter implements EngineAdapter {
   async health(): Promise<EngineHealth> {
     return { ok: false, kind: 'embedded', message: 'Embedded runtime not installed.' };
   }
+}
+
+interface OpenAiToolCall {
+  id?: string;
+  type?: 'function';
+  function?: { name?: string; arguments?: string };
+}
+
+interface OpenAiContentPart {
+  type: 'text' | 'image_url';
+  text?: string;
+  image_url?: { url: string };
+}
+
+interface OpenAiMessage {
+  role: EngineMessage['role'];
+  content: string | null | OpenAiContentPart[];
+  tool_call_id?: string;
+  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+}
+
+export function toOpenAiMessages(messages: EngineMessage[]): OpenAiMessage[] {
+  return messages.map((message) => {
+    if (message.role === 'tool') {
+      return {
+        role: 'tool',
+        content: message.content,
+        ...(message.toolCallId ? { tool_call_id: message.toolCallId } : {}),
+      };
+    }
+    if (message.images?.length && message.role === 'user') {
+      // OpenAI-compatible vision payload. llama.cpp accepts this when the model was loaded with mmproj.
+      const parts: OpenAiContentPart[] = [
+        ...(message.content ? [{ type: 'text' as const, text: message.content }] : []),
+        ...message.images.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+      ];
+      return { role: 'user', content: parts };
+    }
+    if (message.role === 'assistant' && message.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: message.content || null,
+        tool_calls: message.toolCalls.map((call) => ({
+          id: call.id,
+          type: 'function',
+          function: { name: call.name, arguments: call.arguments },
+        })),
+      };
+    }
+    return { role: message.role, content: message.content };
+  });
+}
+
+export function toOpenAiTools(tools: EngineToolDefinition[]): Array<{
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}> {
+  return tools.map((tool) => ({
+    type: 'function',
+    function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+  }));
+}
+
+export function fromOpenAiToolCalls(calls: OpenAiToolCall[] | undefined): EngineToolCall[] {
+  return (calls ?? [])
+    .filter((call) => Boolean(call.function?.name))
+    .map((call, index) => ({
+      id: call.id ?? `call_${index}`,
+      name: call.function?.name ?? '',
+      arguments: call.function?.arguments ?? '{}',
+    }));
 }
 
 function safeJson(text: string): unknown {

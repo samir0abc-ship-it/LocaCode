@@ -40,6 +40,25 @@ export interface ModelConsoleResponse {
 export interface ChatMessageInput {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  /** PNG/JPEG data URLs. Forwarded to the model only when vision is enabled in Settings. */
+  images?: string[];
+}
+
+/** Result of capturing the in-app browser. Sent to the renderer as a data URL plus a saved file. */
+export interface BrowserCapture {
+  name: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+  bytes: number;
+  fullPage: boolean;
+  /** Saved PNG under the project's `.locacode/screenshots` (or app data when no project is open). */
+  path?: string;
+  note?: string;
+}
+
+export interface BrowserNavOptions {
+  fullPage?: boolean;
 }
 
 export interface ChatResponse {
@@ -49,7 +68,19 @@ export interface ChatResponse {
   skills?: string[];
   compacted?: boolean;
   pressure?: number;
+  steps?: number;
+  awaitingApproval?: {
+    approvalId: string;
+    tool: string;
+    summary: string;
+  };
 }
+
+export type ChatAgentEvent =
+  | { type: 'tool-call'; id: string; name: string; args: Record<string, unknown>; summary: string }
+  | { type: 'tool-result'; id: string; name: string; ok: boolean; output: string }
+  | { type: 'approval-required'; id: string; name: string; approvalId: string; summary: string }
+  | { type: 'status'; status: 'completed' | 'awaiting-approval' | 'step-limit' | 'error'; message: string };
 
 export interface SkillActionResponse {
   ok: boolean;
@@ -200,6 +231,25 @@ export interface EngineStartResponse {
   approval?: ApprovalRequest;
 }
 
+export interface EngineInstallProgress {
+  received: number;
+  total: number;
+  percent: number;
+}
+
+export interface EngineInstallResponse {
+  ok: boolean;
+  lines: string[];
+  approvalRequired?: boolean;
+  approval?: ApprovalRequest;
+  version?: string;
+  asset?: string;
+  binaryPath?: string;
+  bytes?: number;
+  sha256?: string;
+  totalSeconds?: number;
+}
+
 export const IPC = {
   appInfo: 'app:info',
   appDiagnostics: 'app:diagnostics',
@@ -210,7 +260,10 @@ export const IPC = {
   downloadsList: 'downloads:list',
   downloadsCancel: 'downloads:cancel',
   chatSend: 'chat:send',
+  chatResume: 'chat:resume',
+  chatCancel: 'chat:cancel',
   chatChunk: 'chat:chunk',
+  chatEvent: 'chat:event',
   downloadProgress: 'download:progress',
   approvalRequested: 'approval:requested',
   projectOpen: 'project:open',
@@ -255,8 +308,13 @@ export const IPC = {
   connectorsList: 'connectors:list',
   engineStatus: 'engine:status',
   engineStart: 'engine:start',
+  engineInstall: 'engine:install',
+  engineInstallProgress: 'engine:installProgress',
   engineStop: 'engine:stop',
   engineLogs: 'engine:logs',
+  browserCapture: 'browser:capture',
+  browserOpenExternal: 'browser:openExternal',
+  browserGuestReady: 'browser:guestReady',
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];
@@ -278,7 +336,10 @@ export interface LocaCodeApi {
   };
   chat: {
     send(messages: ChatMessageInput[], mode?: ReasoningMode): Promise<ChatResponse>;
+    resume(approvalId: string): Promise<ChatResponse>;
+    cancel(approvalId: string): Promise<ChatResponse>;
     onChunk(listener: (chunk: { delta: string; done: boolean }) => void): () => void;
+    onEvent(listener: (event: ChatAgentEvent) => void): () => void;
   };
   project: {
     open(path?: string): Promise<ProjectSummary | null>;
@@ -358,8 +419,16 @@ export interface LocaCodeApi {
   engine: {
     status(): Promise<EngineRuntimeStatus>;
     start(approvalId?: string): Promise<EngineStartResponse>;
+    install(approvalId?: string): Promise<EngineInstallResponse>;
+    onInstallProgress(listener: (progress: EngineInstallProgress) => void): () => void;
     stop(): Promise<EngineRuntimeStatus>;
     logs(): Promise<string[]>;
+  };
+  browser: {
+    /** Captures the attached in-app browser (viewport or full page) and saves the PNG. */
+    capture(options?: BrowserNavOptions): Promise<BrowserCapture>;
+    openExternal(url: string): Promise<void>;
+    onGuestReady(listener: () => void): () => void;
   };
   onApprovalRequested(listener: (approval: ApprovalRequest) => void): () => void;
 }

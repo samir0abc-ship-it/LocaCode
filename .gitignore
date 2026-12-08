@@ -4,6 +4,7 @@ dist-electron/
 release/
 coverage/
 .locacode/
+.freebuff/
 *.log
 .env
 .env.local

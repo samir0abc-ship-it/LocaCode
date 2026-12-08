@@ -28,6 +28,8 @@ export function registerIpc(controller: AppController): void {
   ipcMain.handle(IPC.chatSend, (_event, messages: Array<{ role: 'system' | 'user' | 'assistant' | 'tool'; content: string }>, mode?: ReasoningMode) =>
     controller.chat(Array.isArray(messages) ? messages : [], mode),
   );
+  ipcMain.handle(IPC.chatResume, (_event, approvalId: string) => controller.resumeChat(String(approvalId)));
+  ipcMain.handle(IPC.chatCancel, (_event, approvalId: string) => controller.cancelChat(String(approvalId)));
 
   ipcMain.handle(IPC.projectOpen, (_event, target?: string) => controller.openProject(target ? String(target) : undefined));
   ipcMain.handle(IPC.projectCurrent, () => controller.currentProject());
@@ -142,6 +144,13 @@ export function registerIpc(controller: AppController): void {
   ipcMain.handle(IPC.engineStart, (_event, approvalId?: string) =>
     controller.engineStart(approvalId ? String(approvalId) : undefined),
   );
+  ipcMain.handle(IPC.engineInstall, (_event, approvalId?: string) =>
+    controller.engineInstall(approvalId ? String(approvalId) : undefined),
+  );
   ipcMain.handle(IPC.engineStop, () => controller.engineStop());
   ipcMain.handle(IPC.engineLogs, () => controller.engineLogs());
+  ipcMain.handle(IPC.browserCapture, (_event, options?: { fullPage?: boolean }) =>
+    controller.browserCapture({ fullPage: Boolean(options?.fullPage) }),
+  );
+  ipcMain.handle(IPC.browserOpenExternal, (_event, url: string) => controller.browserOpenExternal(String(url)));
 }

@@ -17,7 +17,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1040,
     minHeight: 680,
     show: false,
-    backgroundColor: '#0b0f14',
+    backgroundColor: '#f7f6f3',
     title: 'LocaCode',
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
@@ -25,7 +25,21 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      // The Browser panel is a single, sandboxed <webview>. Guest permissions stay off.
+      webviewTag: true,
     },
+  });
+
+  window.webContents.on('will-attach-webview', (_event, webPreferences) => {
+    // The guest is untrusted page content: no preload, no Node, no privileged preferences.
+    delete (webPreferences as { preload?: string }).preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.webSecurity = true;
+  });
+
+  window.webContents.on('did-attach-webview', (_event, guest) => {
+    controller?.attachBrowserGuest(guest);
   });
 
   window.once('ready-to-show', () => window.show());

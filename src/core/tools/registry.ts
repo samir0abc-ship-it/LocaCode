@@ -22,6 +22,8 @@ export interface ToolContext {
   cwd?: string;
   taskId?: string;
   signal?: AbortSignal;
+  /** An approval the caller obtained for this specific run. The gate requires it to be approved. */
+  approvalId?: string;
 }
 
 export interface ToolResult {
@@ -50,7 +52,11 @@ export interface ToolDefinition extends ToolDescriptor {
   handler: ToolHandler;
 }
 
-export type PermissionGate = (permission: ToolPermission, tool: ToolDescriptor) => void | Promise<void>;
+export type PermissionGate = (
+  permission: ToolPermission,
+  tool: ToolDescriptor,
+  context: ToolContext,
+) => void | Promise<void>;
 
 export interface ToolRegistryOptions {
   gate?: PermissionGate;
@@ -143,7 +149,7 @@ export class ToolRegistry {
     }
     try {
       const parsed = this.validate(name, args);
-      if (this.gate) await this.gate(definition.permission, definition);
+      if (this.gate) await this.gate(definition.permission, definition, context);
       const timeoutMs = Math.max(250, definition.timeoutMs ?? this.defaultTimeoutMs);
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;

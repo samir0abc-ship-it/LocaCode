@@ -7,6 +7,7 @@ import {
   FolderOpen,
   FolderTree,
   Gauge,
+  Globe,
   KanbanSquare,
   MessageSquare,
   Moon,
@@ -31,11 +32,14 @@ import ApprovalsPanel from './ui/panels/ApprovalsPanel';
 import SettingsPanel from './ui/panels/SettingsPanel';
 import SkillsPanel from './ui/panels/SkillsPanel';
 import TaskBoardPanel from './ui/panels/TaskBoardPanel';
+import BrowserPanel from './ui/panels/BrowserPanel';
+import { useChatAttachments } from './ui/chatBridge';
 import CommandPalette, { type Command } from './ui/CommandPalette';
 
 type View =
   | 'chat'
   | 'tasks'
+  | 'browser'
   | 'models'
   | 'downloads'
   | 'hardware'
@@ -51,6 +55,7 @@ const NAV: Array<{ id: View; label: string; icon: typeof MessageSquare; group: s
   { id: 'tasks', label: 'Tasks', icon: KanbanSquare, group: 'Work' },
   { id: 'project', label: 'Project', icon: FolderTree, group: 'Work' },
   { id: 'terminal', label: 'Terminal', icon: TerminalSquare, group: 'Work' },
+  { id: 'browser', label: 'Browser', icon: Globe, group: 'Work' },
   { id: 'models', label: 'Models', icon: Boxes, group: 'Models' },
   { id: 'downloads', label: 'Downloads', icon: Download, group: 'Models' },
   { id: 'hardware', label: 'Hardware', icon: Cpu, group: 'Models' },
@@ -69,10 +74,11 @@ export default function App() {
   const [project, setProject] = useState<ProjectSummary | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [mode, setMode] = useState<ReasoningMode>('balanced');
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const attachments = useChatAttachments();
 
   const refresh = useCallback(async () => {
     if (!api) return;
@@ -256,6 +262,9 @@ export default function App() {
                         {item.id === 'approvals' && pendingCount > 0 && (
                           <span className="rounded-full bg-rose-500/20 px-1.5 text-[9px] font-semibold text-rose-200">{pendingCount}</span>
                         )}
+                        {item.id === 'chat' && attachments.length > 0 && (
+                          <span className="rounded-full bg-accent-500/20 px-1.5 text-[9px] font-semibold text-accent-100">{attachments.length}</span>
+                        )}
                       </button>
                     );
                   })}
@@ -318,7 +327,9 @@ export default function App() {
           )}
 
           <main className="min-h-0 flex-1 overflow-hidden p-3">
-            {view === 'chat' && <ChatPanel mode={mode} />}
+            <div className={view === 'chat' ? 'h-full' : 'hidden'}>
+              <ChatPanel mode={mode} onApprovalsChanged={() => void refresh()} />
+            </div>
             {view === 'tasks' && <TaskBoardPanel mode={mode} onApprovalsChanged={() => void refresh()} />}
             {view === 'models' && <ModelsPanel onApprovalsChanged={() => void refresh()} />}
             {view === 'downloads' && <DownloadsPanel />}
@@ -332,6 +343,9 @@ export default function App() {
             )}
             {view === 'context' && <ContextPanel project={project} />}
             {view === 'terminal' && <TerminalPanel project={project} onApprovalsChanged={() => void refresh()} />}
+            <div className={view === 'browser' ? 'h-full' : 'hidden'}>
+              <BrowserPanel onSendToChat={() => setView('chat')} />
+            </div>
             {view === 'skills' && <SkillsPanel onApprovalsChanged={() => void refresh()} />}
             {view === 'approvals' && (
               <ApprovalsPanel approvals={approvals} onDecide={decide} onRefresh={() => void refresh()} />

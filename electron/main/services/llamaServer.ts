@@ -70,6 +70,8 @@ export interface LlamaLaunchSpec {
   contextSize: number;
   gpuLayers: number | 'auto';
   threads?: number;
+  /** Optional multimodal projector, required by llama.cpp for vision models. */
+  mmprojPath?: string;
 }
 
 /**
@@ -96,6 +98,8 @@ export function buildLlamaArgs(spec: LlamaLaunchSpec): string[] {
     String(layers),
   ];
   if (spec.threads && spec.threads > 0) args.push('--threads', String(Math.trunc(spec.threads)));
+  // Vision needs the projector next to the model; without it llama.cpp ignores image inputs.
+  if (spec.mmprojPath && spec.mmprojPath.trim()) args.push('--mmproj', spec.mmprojPath.trim());
   return args;
 }
 

@@ -9,6 +9,9 @@ typecheck and test gates pass.
 
 ## What it does
 
+- **Agentic chat** — the model calls `list_files`, `search_text` and `read_file` by itself, then
+  feeds the real results into the next step. `write_file` and `run_command` pause the same turn for
+  approval with a diff or command preview; approving resumes it, rejecting lets the model adapt.
 - **Grounded coding loop** — task cards with acceptance criteria, an orchestrator state machine
   (intake → research → plan → approve → implement → verify → review → report), and a verification
   ledger that only accepts real gate output.
@@ -20,8 +23,13 @@ typecheck and test gates pass.
   `/model doctor`.
 - **App-managed local engine** — LocaCode starts and supervises `llama-server` itself: it finds the
   binary, picks a free loopback port, waits until the model is healthy, streams the engine log and
-  stops the process on quit. Starting it asks for approval once; auto-start only ever reuses that
-  approved binary.
+  stops the process on quit. **Install engine** downloads the official llama.cpp CPU build from
+  GitHub releases into app data (one network approval, SHA-256 recorded), so no manual binary hunt
+  is needed. Starting it asks for approval once; auto-start only ever reuses that approved binary.
+- **In-app browser and screenshots** — open your dev server in a sandboxed tab (http/https only),
+  then capture the viewport or the full scrollable page. PNGs are saved under
+  `.locacode/screenshots` and can be attached to chat; images are only sent to the model when vision
+  is enabled and the model supports it.
 - **Repo intelligence** — file map, symbols, import graph, test map, blast radius, conventions.
 - **Context auto-compaction** — token pressure is measured before large reads, tool output, chat
   turns and model switches. Thresholds 0.70 / 0.80 / 0.90, deterministic extraction first, integrity
@@ -45,9 +53,10 @@ npm run dev -- --mock
 No GPU is required. `--mock` runs a deterministic engine so the whole shell, task board, gate runner,
 approvals and ledger work without downloading a model.
 
-To use a real model: pull a GGUF in the Model Command Console, install a llama.cpp build (or point
-Settings → Engine at one), then press **Start**. LocaCode launches `llama-server` on `127.0.0.1`, waits
-for it to load and reports the state — no terminal and no separate backend. A remote
+To use a real model: pull a GGUF in the Model Command Console, press **Install engine** in
+Settings → Engine (downloads the official llama.cpp CPU build), then press **Start**. LocaCode
+launches `llama-server` on `127.0.0.1`, waits for it to load and reports the state — no terminal and
+no separate backend. A CUDA/Vulkan build can still be pointed at manually. A remote
 OpenAI-compatible endpoint still works too: set its base URL and model name in the same panel.
 
 ## Commands
@@ -63,6 +72,7 @@ OpenAI-compatible endpoint still works too: set its base URL and model name in t
 | `npm run dist` | Package with electron-builder (local only) |
 | `npm run icon:build` | Regenerate `build/icon.png` + `build/icon.ico` |
 | `npm run catalog:build` | Regenerate the model catalog from real upstream metadata |
+| `npm run verify:browser` | Real Electron check of the in-app browser + screenshot capture (needs `npm run build` first) |
 
 ## Architecture
 

@@ -16,6 +16,11 @@ export interface AppSettings {
     model: string;
   };
   enginePreference: EnginePreference;
+  /**
+   * Send attached screenshots to the model as image content parts. Off by default because a
+   * text-only model rejects them; enable after loading a vision-capable model.
+   */
+  visionEnabled: boolean;
   llamaServer: LlamaServerSettings;
 }
 
@@ -31,6 +36,8 @@ export interface LlamaServerSettings {
   /** -1 means "offload every layer the runtime accepts". */
   gpuLayers: number;
   threads?: number;
+  /** Optional multimodal projector (mmproj) for vision-capable local models. */
+  mmprojPath?: string;
   autoStart: boolean;
   trustedBinary?: string;
 }
@@ -43,6 +50,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   terminalTimeoutMs: 120_000,
   maxContextTokens: 8192,
   enginePreference: 'auto',
+  visionEnabled: false,
   llamaServer: { contextSize: 8192, gpuLayers: -1, autoStart: false },
 };
 

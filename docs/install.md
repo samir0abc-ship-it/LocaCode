@@ -26,12 +26,18 @@ approvals, ledger, terminal — before downloading any model.
    diff (including `ProjectState.md`).
 2. **Pick a reasoning mode.** `fast` edits directly, `balanced` plans and verifies, `deep` asks for an
    explicit plan plus a fresh-context review.
-3. **Add an engine.** Pull a model through the Model Command Console, then press **Start** in
-   Settings → Engine. LocaCode finds `llama-server` (configured path, then its `runtime/` folder, then
-   `PATH`), launches it on `127.0.0.1`, waits until the model is healthy and streams the engine log.
-   The first start asks for approval. A remote OpenAI-compatible endpoint also works: set its base
-   URL and model name in the same panel.
-4. **Create a task.** Tasks give the work acceptance criteria and a gate ledger. Run gates to record
+3. **Add an engine.** Pull a model through the Model Command Console, press **Install engine** in
+   Settings → Engine (downloads the official llama.cpp CPU build from GitHub, one network approval,
+   SHA-256 recorded), then press **Start**. LocaCode finds `llama-server` (configured path, then its
+   `runtime/` folder, then `PATH`), launches it on `127.0.0.1`, waits until the model is healthy and
+   streams the engine log. Starting asks for approval. A CUDA/Vulkan build can still be pointed at
+   manually, and a remote OpenAI-compatible endpoint works: set its base URL and model name in the
+   same panel.
+4. **Preview your UI.** Open the **Browser** panel, load `localhost:5173` (or your dev server), then
+   use **Shot** / **Full page**. PNGs are saved under the project's `.locacode/screenshots`; **Send to
+   chat** attaches one. Images reach the model only when vision is enabled in Settings → Engine and
+   the model supports it.
+5. **Create a task.** Tasks give the work acceptance criteria and a gate ledger. Run gates to record
    real lint/typecheck/test output.
 
 ## Packaging

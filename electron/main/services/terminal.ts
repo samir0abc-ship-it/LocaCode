@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import type { CommandExecutor, CommandResult } from '../../../src/core/verification/gates';
 import { redactSecrets } from '../../../src/core/util';
 import { LocaError } from '../../../src/core/errors';
@@ -18,6 +19,23 @@ export interface TerminalRunOptions {
  * before it reaches the UI or logs.
  */
 export class TerminalService implements CommandExecutor {
+  /**
+   * `extraPath` lets the app expose binaries it discovered itself (for example Git for Windows in
+   * its default folder) to every shell command, without touching the user's system PATH.
+   */
+  constructor(private readonly extraPath: () => string | undefined = () => undefined) {}
+
+  private environment(extra?: Record<string, string>): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...process.env, ...extra, NO_COLOR: '1', CI: '1' };
+    const binDir = this.extraPath();
+    if (binDir) {
+      const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
+      const current = env[key] ?? '';
+      env[key] = current ? `${binDir}${path.delimiter}${current}` : binDir;
+    }
+    return env;
+  }
+
   async run(command: string, options: TerminalRunOptions): Promise<CommandResult> {
     const trimmed = command.trim();
     if (!trimmed) throw new LocaError('VALIDATION', 'Command is empty.');
@@ -27,7 +45,7 @@ export class TerminalService implements CommandExecutor {
         cwd: options.cwd,
         shell: true,
         windowsHide: true,
-        env: { ...process.env, ...options.env, NO_COLOR: '1', CI: '1' },
+        env: this.environment(options.env),
       });
       let stdout = '';
       let stderr = '';
