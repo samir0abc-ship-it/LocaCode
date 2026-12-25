@@ -25,6 +25,7 @@ import type {
   EngineInstallResponse,
   HardwarePayload,
   ModelConsoleResponse,
+  ModelScanResponse,
   ProjectSummary,
   RepoSummary,
   SecretStatusPayload,
@@ -44,6 +45,7 @@ import { FileCatalogRepository } from './services/catalogStore';
 import { HuggingFaceResolver } from './services/huggingFace';
 import { ResumableDownloader } from './services/downloader';
 import { diskSpaceAt, hardwareSimulations, scanHardware } from './services/hardwareScan';
+import { defaultModelScanDirs, discoverGgufFiles } from './services/localScan';
 import { GitService } from './services/git';
 import { WorkspaceService } from './services/workspace';
 import { WorkspaceProjectStateIO } from './services/projectStateStore';
@@ -239,6 +241,9 @@ export class AppController {
       offload: { gpuLayers: 0, kvCacheType: 'q8_0', moeExpertOffload: false, mmap: true, mlock: false, flashAttention: false, batchSize: 128, threads: 4 },
     });
 
+    // Connect models the user already has on disk (no download, no copy). Best-effort.
+    void this.scanLocalModels().catch((error) => this.log(`Local model scan failed: ${toLocaError(error).message}`));
+
     void this.autoStartEngine();
     this.permissions.onRequest((approval) => this.emit('approval:requested', approval));
     if (settings.lastProject) await this.openProject(settings.lastProject).catch(() => undefined);
@@ -288,6 +293,35 @@ export class AppController {
 
   cancelDownload(id: string): void {
     this.downloader.cancel(id);
+  }
+
+  /**
+   * Scans well-known model folders for existing .gguf files and connects them to the catalog.
+   * Read-only on the user's files; no download and no file copy.
+   */
+  async scanLocalModels(): Promise<ModelScanResponse> {
+    const { files, scannedDirs } = await discoverGgufFiles(defaultModelScanDirs(this.paths.models));
+    const connected: ModelCatalogEntry[] = [];
+    const failed: Array<{ path: string; reason: string }> = [];
+    for (const file of files) {
+      try {
+        const result = await this.modelConsole.connectLocal(file);
+        const entry = result.data as ModelCatalogEntry | undefined;
+        if (entry) connected.push(entry);
+      } catch (error) {
+        failed.push({ path: file, reason: toLocaError(error).message });
+      }
+    }
+    if (connected.length > 0) {
+      this.log(`Connected ${connected.length} existing local model file(s).`);
+    }
+    return {
+      ok: true,
+      roots: scannedDirs,
+      found: files.length,
+      connected: connected.map((entry) => entry.id),
+      failed,
+    };
   }
 
   async executeModelCommand(input: string, approvalId?: string): Promise<ModelConsoleResponse> {

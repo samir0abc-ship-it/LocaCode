@@ -26,6 +26,14 @@ export interface HardwarePayload {
   simulations: Array<{ id: string; label: string; profile: HardwareProfile }>;
 }
 
+export interface ModelScanResponse {
+  ok: boolean;
+  roots: string[];
+  found: number;
+  connected: string[];
+  failed: Array<{ path: string; reason: string }>;
+}
+
 export interface ModelConsoleResponse {
   ok: boolean;
   command: string;
@@ -256,6 +264,7 @@ export const IPC = {
   hardwareScan: 'hardware:scan',
   hardwareRecommendation: 'hardware:recommendation',
   modelsList: 'models:list',
+  modelsScanLocal: 'models:scanLocal',
   modelsExecute: 'models:execute',
   downloadsList: 'downloads:list',
   downloadsCancel: 'downloads:cancel',
@@ -329,6 +338,7 @@ export interface LocaCodeApi {
   };
   models: {
     list(): Promise<ModelCatalogEntry[]>;
+    scanLocal(): Promise<ModelScanResponse>;
     execute(input: string, approvalId?: string): Promise<ModelConsoleResponse>;
     downloads(): Promise<DownloadProgress[]>;
     cancel(id: string): Promise<void>;

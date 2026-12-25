@@ -45,6 +45,7 @@ export interface ModelResolver {
 export interface ModelDownloader {
   pull(artifact: ResolvedArtifact, options: { mirror?: string; signal?: AbortSignal }): Promise<PulledArtifact>;
   importLocal(path: string): Promise<PulledArtifact & { metadata?: GgufSummary }>;
+  probeLocal(path: string): Promise<PulledArtifact & { metadata?: GgufSummary }>;
   remove(localPath: string): Promise<void>;
   verify(entry: ModelCatalogEntry): Promise<{ ok: boolean; messages: string[] }>;
 }
@@ -137,6 +138,15 @@ function slug(input: string): string {
     .replace(/[^a-z0-9.]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80);
+}
+
+function resolvedPathKey(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function inferredQuantFromName(fileName: string): string | undefined {
+  const match = /(?:^|[-_.])((?:I?Q\d(?:_[A-Z0-9]+)*)|BF16|F16|FP16|F32)(?:\.gguf)$/i.exec(fileName);
+  return match?.[1]?.toUpperCase();
 }
 
 function uniqueId(base: string, catalog: CatalogRepository): string {
@@ -431,6 +441,88 @@ export class ModelConsole {
         `Tier: ${entry.tier} · Roles: ${entry.roles.join(', ')} · Context: ${entry.contextWindow}`,
         result.sha256 ? `SHA-256: ${result.sha256}` : 'No checksum recorded.',
         'License unknown for local imports; verify before redistribution.',
+      ],
+      fit,
+      data: entry,
+    };
+  }
+
+  /**
+   * Connects a GGUF that already exists on this device (no copy, no hash of multi-GB weights).
+   * Existing local files are registered even when the hardware fit is tight, with a note.
+   */
+  async connectLocal(localPath: string): Promise<ModelConsoleResult> {
+    const probed = await this.options.downloader.probeLocal(localPath);
+    const resolvedPath = probed.localPath;
+    const existing = this.options.catalog
+      .list()
+      .find((entry) => entry.localPath && resolvedPathKey(entry.localPath) === resolvedPathKey(resolvedPath));
+    if (existing) {
+      if (!existing.installed) {
+        existing.installed = true;
+        existing.updatedAt = nowIso();
+        this.options.catalog.upsert(existing);
+        await this.options.catalog.save();
+      }
+      return { ok: true, command: 'import', lines: [`Already connected: ${existing.displayName}.`], data: existing };
+    }
+    const metadata = probed.metadata;
+    const fileName = resolvedPath.split(/[\\/]/).pop() ?? resolvedPath;
+    const inferred = inferParametersFromName(fileName);
+    const metadataParams = metadata?.parameterCount ? metadata.parameterCount / 1e9 : undefined;
+    // Estimate cautiously from file size when neither metadata nor the file name carries the size.
+    const sizeEstimateB = probed.sizeBytes > 0 ? Math.round((probed.sizeBytes / 1e9 / 0.65) * 10) / 10 : undefined;
+    const parameterCountB = metadataParams ?? inferred.total ?? sizeEstimateB ?? 4;
+    const tier = inferTier(parameterCountB);
+    const roles = DEFAULT_ROLES[tier];
+    const quant = metadata?.quantization ?? inferredQuantFromName(fileName) ?? 'unknown';
+    const contextWindow = Math.min(metadata?.contextLength ?? TIER_DEFAULT_CONTEXT[tier], TIER_DEFAULT_CONTEXT[tier]);
+    const engine = tier === 'big' ? 'llama-server' : 'embedded';
+    const fit = checkFit({
+      hardware: this.options.hardware,
+      parameterCountB,
+      activeParameterCountB: metadata?.activeParameterCount ? metadata.activeParameterCount / 1e9 : inferred.active,
+      quant,
+      sizeBytes: probed.sizeBytes,
+      contextWindow,
+      engine,
+      layerCount: metadata?.layerCount,
+    });
+    const now = nowIso();
+    const id = uniqueId(slug(fileName), this.options.catalog);
+    const entry: ModelCatalogEntry = {
+      id,
+      displayName: fileName.replace(/\.gguf$/i, '').replace(/[-_]/g, ' '),
+      family: 'local',
+      source: { type: 'local', path: resolvedPath },
+      engine,
+      tier,
+      roles,
+      quant,
+      parameterCountB,
+      ...(metadata?.activeParameterCount ? { activeParameterCountB: metadata.activeParameterCount / 1e9 } : {}),
+      contextWindow,
+      minRamGb: 0,
+      minVramGb: 0,
+      sizeBytes: probed.sizeBytes,
+      offloadProfile: fit.offloadProfile,
+      installed: true,
+      localPath: resolvedPath,
+      ...(metadata ? { metadata } : {}),
+      createdAt: now,
+      updatedAt: now,
+      notes: fit.compatible
+        ? 'Connected from an existing local GGUF file on this device. Checksum not computed.'
+        : `Connected from an existing local GGUF file. Fit warning: ${fit.issues.filter((issue) => issue.severity !== 'info').map((issue) => issue.message).join(' ')}`,
+    };
+    this.options.catalog.upsert(entry);
+    await this.options.catalog.save();
+    return {
+      ok: true,
+      command: 'import',
+      lines: [
+        `Connected existing local model: ${entry.displayName} (${entry.tier}).`,
+        `Path: ${resolvedPath}`,
       ],
       fit,
       data: entry,

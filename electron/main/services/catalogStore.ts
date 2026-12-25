@@ -20,7 +20,13 @@ export class FileCatalogRepository implements CatalogRepository {
     try {
       const raw = await fs.readFile(this.file, 'utf8');
       const parsed = JSON.parse(raw) as { version?: number; entries?: ModelCatalogEntry[] };
-      this.entries = Array.isArray(parsed.entries) ? parsed.entries : cloneCatalog(SEED_CATALOG);
+      const stored = Array.isArray(parsed.entries) ? parsed.entries : [];
+      // Merge newly shipped seed entries (for example the extended open-weight catalog) while
+      // keeping every user-installed, imported and connected entry untouched.
+      const known = new Set(stored.map((entry) => entry.id));
+      const missing = cloneCatalog(SEED_CATALOG).filter((entry) => !known.has(entry.id));
+      this.entries = missing.length ? [...missing, ...stored] : stored;
+      if (missing.length || !Array.isArray(parsed.entries)) await this.save();
     } catch {
       this.entries = cloneCatalog(SEED_CATALOG);
       await this.save();

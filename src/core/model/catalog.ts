@@ -1,4 +1,5 @@
 import type { ModelCatalogEntry, OffloadProfile } from '../../shared/types';
+import { GENERATED_CATALOG } from './catalog.generated';
 
 /**
  * Curated seed catalog. Only identifiers and artifact metadata verified against the Hugging Face
@@ -30,7 +31,7 @@ const GPU_OFFLOAD: OffloadProfile = {
 
 const VERIFIED = 'Metadata verified against the Hugging Face API on 2026-12-07; pull re-resolves size and checksum.';
 
-export const SEED_CATALOG: ModelCatalogEntry[] = [
+const CURATED_CATALOG: ModelCatalogEntry[] = [
   {
     id: 'qwen3-coder-30b-a3b-instruct-q4_k_m',
     displayName: 'Qwen3-Coder 30B-A3B Instruct (Q4_K_M)',
@@ -196,8 +197,24 @@ export const SEED_CATALOG: ModelCatalogEntry[] = [
   },
 ];
 
+/**
+ * Full seed catalog: curated benchmark entries plus the generated, API-verified open-weight
+ * catalog (80+ small/big models from scripts/generate-catalog.ts).
+ */
+export const SEED_CATALOG: ModelCatalogEntry[] = [...CURATED_CATALOG, ...GENERATED_CATALOG];
+
 export function getSeedEntry(id: string): ModelCatalogEntry | undefined {
   return SEED_CATALOG.find((entry) => entry.id === id);
+}
+
+/** Exact console command that downloads a catalog entry. */
+export function downloadCommandFor(entry: Pick<ModelCatalogEntry, 'source'>): string {
+  if (entry.source.type === 'huggingface' && entry.source.repo) {
+    return `/model pull ${entry.source.repo}${entry.source.file ? `:${entry.source.file}` : ''}`;
+  }
+  if (entry.source.type === 'direct' && entry.source.url) return `/model pull ${entry.source.url}`;
+  if (entry.source.type === 'local' && entry.source.path) return `/model import "${entry.source.path}"`;
+  return '';
 }
 
 export function cloneCatalog(entries: ModelCatalogEntry[]): ModelCatalogEntry[] {

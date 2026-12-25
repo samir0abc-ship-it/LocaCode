@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, Menu, shell } from 'electron';
 import path from 'node:path';
 import { AppController } from './appController';
 import { registerIpc } from './ipc';
@@ -17,6 +17,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1040,
     minHeight: 680,
     show: false,
+    autoHideMenuBar: true,
     backgroundColor: '#0b0f14',
     title: 'LocaCode',
     ...(app.isPackaged ? {} : { icon: path.join(app.getAppPath(), 'build', 'icon.png') }),
@@ -75,6 +76,8 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    // A desktop app should not show Electron's default File/Edit/View/Help menu bar.
+    Menu.setApplicationMenu(null);
     controller = new AppController({
       mock: isMock,
       dataRoot: defaultDataRoot(),
@@ -86,6 +89,7 @@ if (!gotLock) {
     }
     registerIpc(controller);
     mainWindow = createWindow();
+    mainWindow.setMenuBarVisibility(false);
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow();
