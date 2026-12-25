@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "catalog:build": "tsx scripts/build-catalog.ts",
+    "catalog:generate": "tsx scripts/generate-catalog.ts",
     "icon:build": "node scripts/make-icon.mjs",
     "dist": "npm run build && electron-builder",
     "dist:dir": "npm run build && electron-builder --dir",

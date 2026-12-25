@@ -333,6 +333,23 @@ export class ResumableDownloader implements ModelDownloader {
     return { ok: true, messages };
   }
 
+  /** Reads size and GGUF metadata for an existing local file without hashing multi-GB weights. */
+  async probeLocal(localPath: string): Promise<PulledArtifact & { metadata?: GgufSummary }> {
+    const resolved = path.resolve(localPath);
+    const stat = await fs.stat(resolved).catch(() => undefined);
+    if (!stat?.isFile()) throw new LocaError('NOT_FOUND', `File not found: ${resolved}`);
+    if (!resolved.toLowerCase().endsWith('.gguf')) {
+      throw new LocaError('UNSUPPORTED_FORMAT', 'Only .gguf files can be connected.');
+    }
+    const metadata = await readMetadata(resolved);
+    return {
+      localPath: resolved,
+      sizeBytes: stat.size,
+      sha256Verified: false,
+      ...(metadata ? { metadata } : {}),
+    };
+  }
+
   async importLocal(localPath: string): Promise<PulledArtifact & { metadata?: GgufSummary }> {
     const resolved = path.resolve(localPath);
     const stat = await fs.stat(resolved).catch(() => undefined);

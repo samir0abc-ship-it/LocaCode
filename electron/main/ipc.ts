@@ -19,6 +19,7 @@ export function registerIpc(controller: AppController): void {
   ipcMain.handle(IPC.hardwareRecommendation, () => controller.hardware());
 
   ipcMain.handle(IPC.modelsList, () => controller.models());
+  ipcMain.handle(IPC.modelsScanLocal, () => controller.scanLocalModels());
   ipcMain.handle(IPC.modelsExecute, (_event, input: string, approvalId?: string) =>
     controller.executeModelCommand(String(input ?? ''), approvalId),
   );

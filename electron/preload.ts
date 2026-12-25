@@ -23,6 +23,7 @@ const api: LocaCodeApi = {
   },
   models: {
     list: () => invoke(IPC.modelsList),
+    scanLocal: () => invoke(IPC.modelsScanLocal),
     execute: (input: string, approvalId?: string) => invoke(IPC.modelsExecute, input, approvalId),
     downloads: () => invoke(IPC.downloadsList),
     cancel: (id: string) => invoke(IPC.downloadsCancel, id),
